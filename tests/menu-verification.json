@@ -1,0 +1,24 @@
+{
+  "previous_version_commit": "acc3e3bd42ee5beeb172ab43da936fccf04c029a",
+  "engine_files_compared": 39,
+  "changed_engine_files": [
+    "src/game/GameContext.tsx"
+  ],
+  "engine_change": "Optional selected initial state and menu suspension of the timer; economy and production rules unchanged",
+  "menu_items": [
+    "Tutorial",
+    "Novo Jogo",
+    "Continue",
+    "Configuração",
+    "Sair"
+  ],
+  "data_test_cases": 13,
+  "mounted_react_test_cases": 13,
+  "menu_test_result": "passed",
+  "vite_build": "passed",
+  "typecheck_existing_errors": 15,
+  "typecheck_new_errors": 0,
+  "browser_visual_review": false,
+  "dock_regression": "passed",
+  "metrics_regression": "passed"
+}

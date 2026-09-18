@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { createInitialState } from '../src/game/initialState';
+import { captureSnapshot, restoreSnapshot } from '../src/integrations/bolt';
+import { DEFAULT_SETTINGS } from '../src/visual/session-model';
+import { reducer } from '../src/game/reducer';
+let s=createInitialState();assert.throws(()=>captureSnapshot(s,[],DEFAULT_SETTINGS));s.persistenceEnabled=true;s.hour=20;s.paused=false;
+s=reducer(s,{type:'CREATE_MANUFACTURING_ORDER',productId:'sup-100',quantity:22});
+const pending=[{productId:'sup-100',label:'SUP-100',qty:3.25,soldAtHour:19}];
+const snapshot=captureSnapshot(s,pending,DEFAULT_SETTINGS);s.workforce!.orders[0].quantity=999;
+const restored=restoreSnapshot(JSON.parse(JSON.stringify(snapshot)));assert.equal(restored.game.workforce!.orders[0].quantity,22);assert.equal(restored.game.paused,true);assert.deepEqual(restored.pending,pending);assert.deepEqual(restored.settings,DEFAULT_SETTINGS);assert.throws(()=>restoreSnapshot({...snapshot,schemaVersion:9} as never));
+console.log('PASS: atomic snapshot, tutorial excluded, career/order state retained, immutable capture, paused restore, schema rejection.');

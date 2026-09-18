@@ -1,0 +1,201 @@
+[
+  {
+    "file": "src/game/GameContext.tsx",
+    "sha256": "4f5ab5d50330c1cc3ca62855251df08b4b70020b1d357c9f03a3895480ccdf7c",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/SupabaseAccountStore.ts",
+    "sha256": "b6ae095de5079227631387c2b74f728bbc420f73ace398ac8ca0157083915fea",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/SupabaseSaveStore.ts",
+    "sha256": "2fe97136b001a3737278ed9f421af05b77b7ec26ab6a43d1451fca0a4fc56e30",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/account.tsx",
+    "sha256": "a8a33ba40efe9346ee8f8183554ab2dbedc4badfc1aca8d7e072f11f8ccd091d",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/accountStore.ts",
+    "sha256": "e54ccc4e7289c32ef5dbd5434cac05b105a05bbf1332dbeb91f9a008c084b7c1",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/advisory.ts",
+    "sha256": "1c52bebf43af6ee4777da93e7ee6be15e1704807eb33118077a453e95e1337ff",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/blueprints.ts",
+    "sha256": "c371220a76d486c28859698d4af95dce26f1eaaf0107924db8c389d2dc6141ef",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/calendar.ts",
+    "sha256": "7b633390f8aa41707e744991aa754dae04b102a2463f8090a312325c9709d041",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/candidates.ts",
+    "sha256": "1b561add5859904bde93671b712aee08b8b2a702519db93098e6878ed89409f7",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/clients.ts",
+    "sha256": "63546e979864792761478a3e08719f55e264e97dba4270f447776ba1cc2e2087",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/content.ts",
+    "sha256": "aeed4a69f6e6ff4a8c5edd3dd5c68a4a3936a44bbe699f067cd86b1f5f57b26d",
+    "unchanged": false,
+    "current_sha256": "53ba24ca89b6b3b65c972269fd1c2cd7f3376957f2b1442b748a4ac1f25e7761",
+    "reason": "Requested slower clock: TICK_MS 1400 -> 6000; all other content unchanged."
+  },
+  {
+    "file": "src/game/context.ts",
+    "sha256": "f9974882cf3c62c1549a98f59993828659d92083b6a3a3b117c60f761b662e94",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/contracts.ts",
+    "sha256": "ab74c0e2a571360a5958ae8db88d41ce6b37d274d28bf387dc02652b94acdb4d",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/delegation.ts",
+    "sha256": "26ff8ef91f01d4a9c087b137c94e9b0416d14a9c4610ba4509ed6e5ed8a7043d",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/engine.ts",
+    "sha256": "6a327ac276e322f057f8cea05a03e9cad07d386ab42d3a03c75feda98d6ec116",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/entitlements.ts",
+    "sha256": "a573a267c40ff8ae51dfbb3c99d7144c966b1d968f48d27be5bcd0e5cb401dc6",
+    "unchanged": false,
+    "current_sha256": "1459a2e78d345382d08cfc8a021e6437bf3706d8db93431b47bc776aef2a1a34",
+    "reason": "Requested unrestricted pause and speed controls; other plan entitlements unchanged."
+  },
+  {
+    "file": "src/game/finance.ts",
+    "sha256": "3b42fb821fefb4a157d38012df14292a52375656c93d685248d9d47aa5bdbf54",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/goals.ts",
+    "sha256": "1c8cc03a55cb587bf38ab90e4127972c407e0d91fc74a9f9ef392d4b07751448",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/inbox.ts",
+    "sha256": "deca4f7320b6395b700952f5a4e44dc562d7923d8017f82c121937009886ec4a",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/initialState.ts",
+    "sha256": "9a020810e5cdc73aff834785197b66fa6b946bc6296edcf5c316d261c9158eea",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/market/LocalMarketService.ts",
+    "sha256": "01c589eeed2b819c1949e44d980e57a6e3b7fddd83e6f4cba591db6cc8c3a235",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/market/MarketService.ts",
+    "sha256": "6eba69f1bdc4d17cf7b224e204bf537f5f0ce9b6789db004d56cf9c2a3249cb1",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/market/RemoteMarketService.ts",
+    "sha256": "6b12e1481988fc82169c4cb4c3b198f75713ad16090456ec8cb60b3cda4d1626",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/market/marketReducer.ts",
+    "sha256": "e60637a43c0776cc8d01013bac8dcb73a3faac596b221ce5597c01c7562da496",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/market/protocol.ts",
+    "sha256": "edc662bf92f6433531688a510f65fc82aa0dd0cd4f0759e07545db96906f0a09",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/market/types.ts",
+    "sha256": "d40f4ae4e38f212bde54c14746092fa7bea466939c40d8a0c158201c93212021",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/morale.ts",
+    "sha256": "de97f21522473f2fa16e5fa96fd19342d3cb0c284db919a32186b98b8caa923d",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/persistence.ts",
+    "sha256": "c839b8c09e9d8f77c802c1d9d6cbbcb7dc6b9e337e9917c3febd0bcae21cf1d9",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/properties.ts",
+    "sha256": "6d0850a791718f5fc3c9f40a467ae85609e5d0e4653fb2f2f43cf23debf54939",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/reducer.ts",
+    "sha256": "a5a144b3d2b5d2d32f5d7a7dfc5b6f01867b1eab28f6a2c9c46a5e41d9a230f6",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/regions.ts",
+    "sha256": "b8e9d0b952ca46d16b1a4aa9f1ef62d428324a7cd3f87e83f80e413fb2cabf95",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/reputation.ts",
+    "sha256": "238334d947d65ada7936e34b16480790ac7c1a5982c52bd0b7727c731c5f2f00",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/rng.ts",
+    "sha256": "76e01b6042484a6d4989855042a6c98eb61e0717a8ab716aacb5dd1af431893c",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/saveStore.ts",
+    "sha256": "423d5a37a8c7bda01cc16b09697889dc1df20a5d4d4bbd5c1ada96782be64fa8",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/selectors.ts",
+    "sha256": "77e116bcad7d51d663210fca98ebbe26accce80d4d59a53c8dfa8e6b91bf6c1e",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/tutorial.ts",
+    "sha256": "3a8d3875322643e73293c7f1377df5b998ade2260c38e1e5696464e236a48b60",
+    "unchanged": true
+  },
+  {
+    "file": "src/game/types.ts",
+    "sha256": "512dcd7fe1d40dfa731bf7270374e066dcb5daab19c1cbac7aa81a6cd8452963",
+    "unchanged": true
+  },
+  {
+    "file": "src/shared/orderBook.d.ts",
+    "sha256": "1d2480b4fc3fbf5a09e604fcf007647d1c9fdf8d544e83c5b42efe1a72779524",
+    "unchanged": true
+  },
+  {
+    "file": "src/shared/orderBook.js",
+    "sha256": "3bcb09484d69c7877a442b64cc21af2dd29991c255596aeb6a6bf09e118f82d8",
+    "unchanged": true
+  }
+]

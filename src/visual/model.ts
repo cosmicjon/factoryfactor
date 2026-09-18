@@ -1,0 +1,122 @@
+import type { FinishedLot } from '../game/finished-goods';
+import type { GameState, ViewId, RoleId } from '../game/types';
+import { equipmentPoint, warehousePoint, laboratoryPoint } from './plant-layout';
+import { equipmentReport, isDayShift, isRunningNow, techEffects, storageUsed, storageCapacity, finishedTotal, plantCapacity } from '../game/selectors';
+import { itemModel } from '../game/content';
+import { DOCKS, FINISHED_ZONES, dockExitPath, type CargoStyle } from './dock-layout';
+
+export type Point = [number, number];
+export const SECTORS: {id: ViewId; name: string; subtitle: string; color: string; center: Point; size: Point}[] = [
+  {id:'estoque',name:'Estoque',subtitle:'Recebimento e insumos',color:'#e8aa42',center:[-17,-2],size:[12,17]},
+  {id:'producao',name:'Produção',subtitle:'Chão de fábrica',color:'#00a79d',center:[0,-2],size:[19,17]},
+  {id:'logistica',name:'Logística',subtitle:'Expedição e frota',color:'#5e97e9',center:[17,-2],size:[12,17]},
+  {id:'rh',name:'Equipe',subtitle:'Recepção e descanso',color:'#b791ed',center:[-17,12],size:[12,8]},
+  {id:'financas',name:'Finanças',subtitle:'Administração',color:'#69b49e',center:[-3,12],size:[12,8]},
+  {id:'vendas',name:'Vendas',subtitle:'Mesa comercial',color:'#ee9064',center:[11,12],size:[12,8]},
+  {id:'pd',name:'P&D',subtitle:'Pesquisa e projetos',color:'#86a9dd',center:[0,-15],size:[20,6]},
+];
+export const ROLE_COLORS: Record<RoleId,string> = {operador:'#f0b83e',almoxarife:'#49bca6',manutencao:'#f08063',supervisor:'#7994dd',vendedor:'#e59bc0',pesquisador:'#e5eef5'};
+export const machinePoint = (index: number, state: GameState): Point => equipmentPoint(state, index);
+export const stockPoint = warehousePoint;
+export type Flow = {id: string; kind:'material'|'producao'|'venda'|'recebimento'|'entrega'|'expedicao_balcao'; label:string; itemId:string; qty:number; unit:string; from:Point; to:Point; color:string; cargo?:CargoStyle; dock?:1|2|3; stage?:'aguardando'|'saida'; waypoints?:Point[]; lotId?:string; source?:FinishedLot['source']; orderId?:string; createdHour?:number};
+export interface PendingSale {productId:string;label:string;qty:number;soldAtHour:number;lotId?:string;source?:FinishedLot['source'];orderId?:string;createdHour?:number}
+export interface Frame { pendingSales:PendingSale[]; dispatchOpen:boolean; hour:number; produced:number; sold:number; flows:Flow[]; runningIds:string[]; reconciled:boolean }
+export const emptyFrame = (hour:number):Frame => ({hour,pendingSales:[],dispatchOpen:isDayShift(hour),produced:0,sold:0,flows:[],runningIds:[],reconciled:true});
+const positive=(x:number)=>Math.max(0,x);
+/** Read-only reconciliation of the engine's completed hour. No simulated output,
+ * RNG calls, dispatches or edits to the engine. Sales are recovered from their
+ * monetary ledger and the actual price; inventory conservation gives product output.
+ * If reconciliation fails, display the real total but omit unverified cargo. */
+export function observeHour(before:GameState, after:GameState):Frame {
+  const f=emptyFrame(after.hour);
+  if(after.hour!==before.hour+1) return f;
+  f.produced=positive(after.totalProduced-before.totalProduced);
+  f.runningIds=after.equipment.filter(eq=>eq.hoursRun>(before.equipment.find(e=>e.id===eq.id)?.hoursRun??eq.hoursRun)).map(eq=>eq.id);
+  const knownLedger=new Set(before.ledger.map(l=>l.id));
+  const ledger=after.ledger.filter(l=>!knownLedger.has(l.id));
+  const knownShipments=new Map(before.shipments.map(s=>[s.id,s]));
+  const outbound=after.shipments.filter(s=>s.kind==='entrega'&&!knownShipments.has(s.id));
+  const productOutput:{product:GameState['products'][number]; qty:number; sold:number}[]=[];
+  for(const p of before.products) {
+    const price=p.price*(1-before.strategy.discount);
+    const revenue=ledger.filter(l=>l.category==='venda'&&l.description.startsWith(`${p.sku} — mercado local (`)).reduce((a,l)=>a+l.amount,0);
+    const sold=price>0?revenue/price:0;
+    const dispatched=outbound.filter(s=>s.itemId===p.id).reduce((a,s)=>a+s.qty,0);
+    const qty=(after.finishedGoods[p.id]??0)-(before.finishedGoods[p.id]??0)+sold+dispatched;
+    productOutput.push({product:p,qty:positive(qty),sold});
+    f.sold+=sold;
+  }
+  const sum=productOutput.reduce((a,p)=>a+p.qty,0);
+  f.reconciled=Math.abs(sum-f.produced)<1e-5;
+  if(f.reconciled) {
+    const used=new Map<string,number>();
+    for(const {product:p,qty,sold} of productOutput) {
+      if(qty>1e-6) {
+        const lots=after.lastProducedLots?.hour===after.hour?after.lastProducedLots.lots.filter(l=>l.productId===p.id):[];
+        const portions=Math.abs(lots.reduce((n,l)=>n+l.qty,0)-qty)<1e-5?lots:[{id:undefined,qty,source:undefined,orderId:undefined,createdHour:undefined}];
+        portions.forEach((lot,i)=>f.flows.push({id:`${after.hour}:p:${p.id}:${i}`,kind:'producao',label:p.name,itemId:p.id,qty:lot.qty,lotId:lot.id,source:lot.source,orderId:lot.orderId,createdHour:lot.createdHour,unit:'un.',from:[0,4],to:[17,3],color:'#00a79d'}));
+        for(const b of p.bom) used.set(b.itemId,(used.get(b.itemId)??0)+qty*b.qty*(1-techEffects(before).materialSaving));
+      }
+      if(sold>1e-6) {
+        const lots=after.lastCounterLots?.hour===after.hour?after.lastCounterLots.lots.filter(l=>l.productId===p.id):[];
+        const portions=Math.abs(lots.reduce((n,l)=>n+l.qty,0)-sold)<1e-5?lots:[{id:undefined,qty:sold,source:undefined,orderId:undefined,createdHour:undefined}];
+        portions.forEach((lot,i)=>f.flows.push({id:`${after.hour}:s:${p.id}:${i}`,kind:'venda',label:p.name,itemId:p.id,qty:lot.qty,lotId:lot.id,source:lot.source,orderId:lot.orderId,createdHour:lot.createdHour,unit:'un.',from:FINISHED_ZONES.balcao,to:DOCKS[3].street,color:'#d39754',cargo:'balcao',dock:3,waypoints:dockExitPath(3,FINISHED_ZONES.balcao)}));
+      }
+    }
+    for(const [id,qty] of used) if(qty>1e-6) f.flows.push({id:`${after.hour}:m:${id}`,kind:'material',label:itemModel(id).name,itemId:id,qty,unit:itemModel(id).unit,from:[-17,3],to:[0,4],color:'#e8aa42'});
+  }
+  for(const s of after.shipments) {
+    if(s.kind==='recebimento'&&s.status==='concluido'&&knownShipments.get(s.id)?.status==='em_transito') {
+      f.flows.push({id:`${after.hour}:r:${s.id}`,kind:'recebimento',label:itemModel(s.itemId).name,itemId:s.itemId,qty:s.qty,unit:itemModel(s.itemId).unit,from:DOCKS[1].point,to:[-17,3],color:'#e8aa42',cargo:'insumo',dock:1,waypoints:[DOCKS[1].point,DOCKS[1].staging,[-17,3]]});
+    }
+  }
+  for(const s of outbound){
+    const portions=s.lots?.length?s.lots:[{id:undefined,qty:s.qty}];
+    portions.forEach((lot,i)=>f.flows.push({id:`${after.hour}:e:${s.id}:${i}`,kind:'entrega',label:s.description,itemId:s.itemId,qty:lot.qty,lotId:lot.id,unit:'un.',from:FINISHED_ZONES.contrato,to:DOCKS[2].street,color:'#548ddd',cargo:'contrato',dock:2,waypoints:dockExitPath(2,FINISHED_ZONES.contrato)}));
+  }
+  return f;
+}
+export function employeePlace(state:GameState,index:number):{point:Point; working:boolean; sector:ViewId; task:string} {
+ const e=state.employees[index];
+ const eq=state.equipment.find(q=>q.id===e.station);
+ const working=isDayShift(state.hour)||Boolean(eq&&isRunningNow(state,eq));
+ const roleIndex=state.employees.slice(0,index).filter(p=>p.role===e.role).length;
+ const offset=(roleIndex%4)*1.2;
+ const lab=laboratoryPoint(state,roleIndex%Math.max(1,state.laboratories));
+ if(!working) return {point:[-21+(index%7)*1.3,14+Math.floor(index/7)*1.1],working:false,sector:'rh',task:'Fora do turno'};
+ if(e.role==='operador'&&eq) {const p=machinePoint(state.equipment.indexOf(eq),state);const slot=Math.max(0,eq.operators.indexOf(e.id));return {point:[p[0]+(slot-(eq.operators.length-1)/2)*.85,p[1]+1.65],working:true,sector:'producao',task:isRunningNow(state,eq)?'Na máquina':'Máquina parada'};}
+ const inService=state.equipment.filter(q=>q.status==='manutencao');
+ if(e.role==='manutencao'&&inService.length){const machine=inService[roleIndex%inService.length];const point=machinePoint(state.equipment.indexOf(machine),state);return {point:[point[0]+2.1,point[1]+.6],working:true,sector:'producao',task:'Revisão em curso'};}
+ const targets:Record<RoleId,{point:Point;sector:ViewId;task:string}>={
+ operador:{point:[-7+offset,6],sector:'producao',task:'Aguardando alocação'},
+ almoxarife:{point:[-20+offset,3.8],sector:'estoque',task:'Almoxarifado'},
+ manutencao:{point:[-7+offset,3.8],sector:'producao',task:state.equipment.some(q=>q.status==='manutencao')?'Revisão em curso':'Apoio de manutenção'},
+ supervisor:{point:[-2+offset,6],sector:'rh',task:'Supervisão'},
+ vendedor:{point:[8+offset,12],sector:'vendas',task:'Mesa comercial'},
+ pesquisador:{point:[lab[0],lab[1]+1.4],sector:'pd',task:state.research?'Pesquisa em curso':'Aguardando projeto'},
+ };
+ return {...targets[e.role],working};
+}
+export function sectorSummary(s:GameState,id:ViewId) {
+ switch(id){
+ case 'estoque':return `${Math.round(storageUsed(s))} / ${Math.round(storageCapacity(s))} vol.`;
+ case 'producao':return `${s.equipment.filter(e=>isRunningNow(s,e)&&!equipmentReport(s,e).blocker).length} / ${s.equipment.length} ligadas`;
+ case 'rh':return `${s.employees.length} ${s.employees.length===1?'pessoa':'pessoas'}`;
+ case 'logistica':return `${s.shipments.filter(s=>s.status==='em_transito').length} cargas em trânsito`;
+ case 'vendas':return `${pieces(finishedTotal(s))} un. prontas`;
+ case 'pd':return `${s.laboratories} laboratórios`;
+ case 'financas':return `${s.receivables.length} recebíveis`;
+ default:return '';
+ }
+}
+export function productionStatus(s:GameState,frame:Frame):string {
+ if(s.paused)return 'Relógio pausado';
+ if(!s.equipment.some(e=>isRunningNow(s,e)))return isDayShift(s.hour)?'Linha parada':'Fora do turno';
+ if(s.equipment.every(e=>equipmentReport(s,e).blocker))return 'Sem operador disponível';
+ if(frame.produced<=1e-6)return 'Ligada · sem saída nesta hora';
+ return 'Produzindo';
+}
+export const amount=(x:number)=>x.toLocaleString('pt-BR',{maximumFractionDigits:2});
+
+/** Complete pieces; legacy fractional balances remain in the saved economy. */
+export const pieces=(x:number)=>Math.floor(Math.max(0,x)+1e-8).toLocaleString("pt-BR");

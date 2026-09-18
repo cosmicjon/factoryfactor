@@ -1,0 +1,13 @@
+{
+  "engine_files_compared": 39,
+  "changed_engine_files": [],
+  "previous_version_commit": "da81eb55cb45ebe9a2057f66beea583d2bef042d",
+  "engine_hours_tested": 216,
+  "daily_closes_tested": 9,
+  "charts": 3,
+  "quantity_cards": 4,
+  "vite_build": "passed",
+  "typecheck_existing_errors": 15,
+  "typecheck_new_errors": 0,
+  "browser_visual_review": false
+}

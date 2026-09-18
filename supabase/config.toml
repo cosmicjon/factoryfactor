@@ -1,0 +1,2 @@
+[functions.refresh_npc_quotes]
+verify_jwt = false

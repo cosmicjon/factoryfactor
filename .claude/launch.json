@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev",
+      "//": "Chama o node.exe direto em vez de `npm run dev`: o processo que lanca o preview herda um PATH capturado antes da instalacao do Node, e ainda evita o shim npm.cmd. Equivale a `npm run dev`.",
+      "runtimeExecutable": "C:\\Program Files\\nodejs\\node.exe",
+      "runtimeArgs": [
+        "node_modules/vite/bin/vite.js",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173
+    }
+  ]
+}

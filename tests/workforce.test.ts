@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { createInitialState } from '../src/game/initialState';
+import { reducer } from '../src/game/reducer';
+import { tick } from '../src/game/engine';
+import { gameDate } from '../src/game/calendar';
+import { employeePlace, observeHour } from '../src/visual/model';
+import { isRunningNow } from '../src/game/selectors';
+import { dock3IsOpen } from '../src/visual/dock-model';
+function fixture(){const s=createInitialState();s.hour=16;s.tutorialCompleted=true;s.persistenceEnabled=true;s.paused=false;s.cash=100000;s.employees=[{id:'op',name:'Ana',role:'operador',station:'eq-1',skill:85,morale:90,fatigue:0,wage:20,hiredDay:1,lowMoraleDays:0}];s.equipment[0].operators=['op'];s.equipment[0].status='operando';s.stock.forEach(l=>l.qty=100);return s;}
+assert.equal(gameDate(1).weekday,'Segunda-feira');assert.equal(gameDate(7).weekday,'Domingo');assert.equal(gameDate(8).weekday,'Segunda-feira');assert.equal(gameDate(31).weekday,'Quarta-feira');
+let s=reducer(fixture(),{type:'CREATE_MANUFACTURING_ORDER',productId:'sup-100',quantity:100});s=tick(s);assert.equal(s.workforce!.overtime[0].status,'pendente');assert.equal(s.paused,true);
+const pending=structuredClone(s);s=reducer(s,{type:'DECIDE_OVERTIME',approve:true,hours:2});let prev=s;s=tick(s);assert.ok(s.totalProduced>prev.totalProduced);assert.equal(s.workforce!.overtime[0].actualCost,30);assert.equal(employeePlace(s,0).working,true);assert.equal(dock3IsOpen(s),true);assert.ok(observeHour(prev,s).reconciled);s=tick(s);assert.equal(s.workforce!.overtime[0].actualCost,60);s=tick(s);assert.equal(s.hour,20);assert.equal(isRunningNow(s,s.equipment[0]),false);assert.equal(employeePlace(s,0).working,false);assert.equal(s.workforce!.overtime[0].actualCost,60);
+let refused=reducer(pending,{type:'DECIDE_OVERTIME',approve:false,hours:2});const before=refused.totalProduced;refused=tick(refused);assert.equal(refused.totalProduced,before);assert.equal(refused.workforce!.overtime[0].actualCost,0);
+let last=reducer(pending,{type:'DECIDE_OVERTIME',approve:true,hours:1});last.workforce!.orders[0].quantity=last.workforce!.orders[0].produced+1;const total=last.totalProduced;last=tick(last);assert.ok(Math.abs(last.totalProduced-total-1)<1e-6);assert.equal(last.workforce!.orders[0].status,'concluida');assert.equal(last.workforce!.overtime[0].actualCost,30);const ended=last.totalProduced;last=tick(last);assert.equal(last.totalProduced,ended);assert.equal(last.workforce!.overtime[0].actualCost,30);
+let career=reducer(fixture(),{type:'CHANGE_ROLE',employeeId:'op',role:'supervisor'});assert.equal(career.employees[0].station,null);assert.equal(career.equipment[0].operators.length,0);assert.equal(career.employees[0].wage,34);career=reducer(career,{type:'PROMOTE_EMPLOYEE',employeeId:'op'});assert.equal(career.workforce!.careers.op.level,1);career.hour+=7*24;career=reducer(career,{type:'PROMOTE_EMPLOYEE',employeeId:'op'});assert.equal(career.workforce!.careers.op.level,2);assert.ok(Math.abs(career.employees[0].wage-37.4)<1e-6);
+let automatic=fixture();delete automatic.workforce;automatic=tick(automatic);assert.equal(automatic.workforce!.mode,'automatico');assert.equal(automatic.workforce!.overtime.length,0);
+const saved=JSON.parse(JSON.stringify(pending));assert.deepEqual(saved.workforce,pending.workforce);assert.equal(reducer(saved,{type:'DECIDE_OVERTIME',approve:true,hours:1}).workforce!.overtime[0].status,'aprovada');
+let invalid=reducer(fixture(),{type:'CREATE_MANUFACTURING_ORDER',productId:'sup-100',quantity:NaN});assert.equal(invalid.workforce!.orders.length,0);
+const cancelled=reducer(pending,{type:'CANCEL_MANUFACTURING_ORDER',id:pending.workforce!.orders[0].id});assert.equal(cancelled.workforce!.orders[0].status,'cancelada');assert.equal(cancelled.totalProduced,pending.totalProduced);
+console.log('PASS: weekdays, requests, refusal, overtime payroll and boundaries, whole-piece completion, scene, careers, legacy saves, validation, cancellation.');
