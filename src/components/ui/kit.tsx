@@ -16,7 +16,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-slate-700/60 bg-slate-800/70 p-4 ${className}`}>
+    <section className={`panel-card rounded-xl border border-slate-700/60 bg-slate-800/70 p-4 ${className}`}>
       {(title || action) && (
         <header className="mb-3 flex items-start justify-between gap-3">
           <div>
@@ -49,9 +49,9 @@ export function Stat({
     bad: 'text-rose-400',
   };
   return (
-    <div className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
-      <p className="text-[11px] uppercase tracking-wide text-slate-400">{label}</p>
-      <p className={`mt-1 text-xl font-semibold tabular-nums ${tones[tone]}`}>{value}</p>
+    <div className="stat-card rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
+      <p className="stat-label text-slate-400">{label}</p>
+      <p className={`stat-value mt-1 text-xl font-semibold tabular-nums ${tones[tone]}`}>{value}</p>
       {sub && <p className="mt-0.5 text-xs text-slate-400">{sub}</p>}
     </div>
   );
@@ -251,7 +251,7 @@ export function NumberField({
 
 export function PageTitle({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <header className="mb-5">
+    <header className="page-title mb-5">
       <h2 className="text-2xl font-bold text-slate-50">{title}</h2>
       <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
     </header>

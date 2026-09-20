@@ -1,3 +1,4 @@
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { MARKETS, market as marketById } from '../../game/content';
 import { useGame } from '../../game/context';
 import { activeProducts, demandFor, formatMoney } from '../../game/selectors';
@@ -14,13 +15,14 @@ export function InternationalPanel() {
       : 0;
 
   return (
-    <div>
+    <div className="station-paged">
       <PageTitle
         title="🌍 Expansão Internacional"
         subtitle="A operação começa e continua no Brasil. Exportar exige reputação construída e volume comprovado — não só caixa."
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <HorizontalPanels label="Mercados internacionais" tabs={[
+        {label:'Resumo',content:<><PanelActions actions={[{tab:'Oportunidades',label:'Comparar mercados'},{tab:'Operações',label:'Ver mercados ativos'}]}/>      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Mercados ativos" value={`${1 + state.activeMarkets.length}`} sub="incluindo o Brasil" />
         <Stat
           label="Reputação"
@@ -35,49 +37,8 @@ export function InternationalPanel() {
         <Stat label="Demanda local" value={`${localDemand.toFixed(0)} u/dia`} />
       </div>
 
-      <Card className="mb-5" title="Mercado de origem">
-        <div className="rounded-lg border border-emerald-800/50 bg-emerald-950/25 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
-              <span className="text-xl">🇧🇷</span> Brasil — mercado local
-            </h4>
-            <Badge tone="emerald">ativo</Badge>
-          </div>
-          <div className="mt-3">
-            <Row label="Demanda estimada" value={`${localDemand.toFixed(0)} u/dia`} />
-            <Row label="Produtos em linha" value={`${activeProducts(state).length}`} />
-            <Row label="Reputação no mercado" value={`${state.reputation.toFixed(0)} / 100`} />
-          </div>
-        </div>
-      </Card>
-
-      {state.activeMarkets.length > 0 && (
-        <Card className="mb-5" title="Operações no exterior">
-          <div className="space-y-3">
-            {state.activeMarkets.map((active) => {
-              const model = marketById(active.marketId);
-              if (!model) return null;
-              return (
-                <div key={active.marketId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
-                      <span className="text-xl">{model.flag}</span> {model.name}
-                    </h4>
-                    <Badge tone="sky">desde o dia {active.enteredDay}</Badge>
-                  </div>
-                  <div className="mt-2">
-                    <Row label="Demanda adicional" value={`${model.demand} u/dia`} />
-                    <Row label="Custo de operação" value={`${formatMoney(model.dailyCost)}/dia`} />
-                    <Row label="Margem do mercado" value={`${(model.margin * 100).toFixed(0)}%`} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
-
-      <Card title="Oportunidades de expansão" hint="Os requisitos são verificados no momento da decisão.">
+</>},
+        {label:'Oportunidades',content:<>      <Card title="Oportunidades de expansão" hint="Os requisitos são verificados no momento da decisão.">
         <div className="space-y-3">
           {MARKETS.map((model) => {
             const active = state.activeMarkets.some((m) => m.marketId === model.marketId);
@@ -156,6 +117,51 @@ export function InternationalPanel() {
           </Empty>
         )}
       </Card>
+</>},
+        {label:'Operações',content:<>      <Card className="mb-5" title="Mercado de origem">
+        <div className="rounded-lg border border-emerald-800/50 bg-emerald-950/25 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
+              <span className="text-xl">🇧🇷</span> Brasil — mercado local
+            </h4>
+            <Badge tone="emerald">ativo</Badge>
+          </div>
+          <div className="mt-3">
+            <Row label="Demanda estimada" value={`${localDemand.toFixed(0)} u/dia`} />
+            <Row label="Produtos em linha" value={`${activeProducts(state).length}`} />
+            <Row label="Reputação no mercado" value={`${state.reputation.toFixed(0)} / 100`} />
+          </div>
+        </div>
+      </Card>
+
+      {state.activeMarkets.length > 0 && (
+        <Card className="mb-5" title="Operações no exterior">
+          <div className="space-y-3">
+            {state.activeMarkets.map((active) => {
+              const model = marketById(active.marketId);
+              if (!model) return null;
+              return (
+                <div key={active.marketId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
+                      <span className="text-xl">{model.flag}</span> {model.name}
+                    </h4>
+                    <Badge tone="sky">desde o dia {active.enteredDay}</Badge>
+                  </div>
+                  <div className="mt-2">
+                    <Row label="Demanda adicional" value={`${model.demand} u/dia`} />
+                    <Row label="Custo de operação" value={`${formatMoney(model.dailyCost)}/dia`} />
+                    <Row label="Margem do mercado" value={`${(model.margin * 100).toFixed(0)}%`} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+</>}
+      ]}/>
     </div>
   );
 }

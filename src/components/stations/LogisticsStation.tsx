@@ -1,6 +1,6 @@
 import { contractStock } from '../../game/finished-goods';
 import { ExpeditionInventory } from '../ui/ExpeditionInventory';
-import { HorizontalPanels } from '../ui/HorizontalPanels';
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useEffect, useRef, useState } from 'react';
 
 import { shortDate } from '../../game/calendar';
@@ -546,7 +546,7 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
         title="🚚 Logística"
         subtitle="Clientes fixos, caminhões e o rastreio de tudo que está na estrada — o que sai para o cliente e o que vem do fornecedor."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Contratos", "label": "Avaliar contratos"}, {"tab": "Expedição", "label": "Organizar expedição"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Caminhões próprios" value={`${state.vehicles.length}`} />
         <Stat
           label="Clientes fixos"
@@ -560,7 +560,66 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
           sub={state.vehicles.length > 0 ? 'sem cobrança por peça' : 'transportadora contratada'}
           tone={state.vehicles.length > 0 ? 'good' : 'warn'}
         />
-      </div></>},
+      </div>{activeContracts[0]&&<p className="panel-summary-note">Próxima entrega: dia {activeContracts[0].nextDueDay}. Há {activeContracts.length} {activeContracts.length===1?'contrato em andamento':'contratos em andamento'}.</p>}<PanelActions actions={[{tab:'Em trânsito',label:`Acompanhar ${inTransit.length} ${inTransit.length===1?'carga':'cargas'}`}]} /></>},
+{label:"Contratos",content:<>{canContract && (
+        <>
+          <Card
+            className="mb-5"
+            title="Clientes querendo comprar"
+            hint="Ajuste os termos antes de assinar: o cliente aceita o que couber no seu poder de barganha. Fechar com um dispensa os outros desta rodada, e quem já tem contrato com você não volta à mesa até cumpri-lo."
+            action={
+              <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'REFRESH_CONTRACTS' })}>
+                Buscar novas
+              </Button>
+            }
+          >
+            {open.length === 0 ? (
+              <Empty>
+                A mesa do dia está fechada. Compradores com contrato em andamento não mandam
+                proposta nova, e uma rodada só produz um negócio — a próxima chega na virada do
+                dia.
+              </Empty>
+            ) : (
+              <div className="space-y-3">
+                {open.map((contract) => (
+                  <ProposalCard key={contract.id} contract={contract} />
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="mb-5" title="Contratos em andamento" hint="As próximas entregas aparecem primeiro.">
+            {activeContracts.length === 0 ? (
+              <Empty>Nenhum contrato em andamento.</Empty>
+            ) : (
+              <div className="space-y-3">
+                {activeContracts.map((contract) => (
+                  <ContractCard key={contract.id} contract={contract} />
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <details className="panel-details"><summary>Histórico de contratos encerrados</summary><Card className="mb-5" title="Contratos que você já assinou" hint="Histórico de contratos encerrados. Os ativos estão na seção acima.">
+            {engaged.length === 0 ? (
+              <Empty>Nenhum contrato encerrado ainda.</Empty>
+            ) : (
+              <div className="space-y-3">
+                {engaged.map((contract) => (
+                  <ContractCard key={contract.id} contract={contract} />
+                ))}
+              </div>
+            )}
+          </Card>
+
+          </details>
+          <details className="panel-details"><summary>Relacionamento e tipos de contrato</summary>
+          <CommercialDeskBanner />
+          <ClientBaseCard />
+          <ContractKindsCard />
+          </details>
+        </>
+      )}{!canContract && <p>Contratos serão liberados pelo roteiro de abertura.</p>}</>},
 {label:"Expedição",content:<ExpeditionInventory state={state} pending={pending}/>},
 {label:"Entregas",content:<><Card
         className="mb-5"
@@ -637,62 +696,6 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
           </div>
         )}
       </Card></>},
-{label:"Contratos",content:<>{canContract && (
-        <>
-          <Card
-            className="mb-5"
-            title="Clientes querendo comprar"
-            hint="Ajuste os termos antes de assinar: o cliente aceita o que couber no seu poder de barganha. Fechar com um dispensa os outros desta rodada, e quem já tem contrato com você não volta à mesa até cumpri-lo."
-            action={
-              <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'REFRESH_CONTRACTS' })}>
-                Buscar novas
-              </Button>
-            }
-          >
-            {open.length === 0 ? (
-              <Empty>
-                A mesa do dia está fechada. Compradores com contrato em andamento não mandam
-                proposta nova, e uma rodada só produz um negócio — a próxima chega na virada do
-                dia.
-              </Empty>
-            ) : (
-              <div className="space-y-3">
-                {open.map((contract) => (
-                  <ProposalCard key={contract.id} contract={contract} />
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card className="mb-5" title="Contratos em andamento" hint="As próximas entregas aparecem primeiro.">
-            {activeContracts.length === 0 ? (
-              <Empty>Nenhum contrato em andamento.</Empty>
-            ) : (
-              <div className="space-y-3">
-                {activeContracts.map((contract) => (
-                  <ContractCard key={contract.id} contract={contract} />
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card className="mb-5" title="Contratos que você já assinou" hint="Histórico de contratos encerrados. Os ativos estão na seção acima.">
-            {engaged.length === 0 ? (
-              <Empty>Nenhum contrato encerrado ainda.</Empty>
-            ) : (
-              <div className="space-y-3">
-                {engaged.map((contract) => (
-                  <ContractCard key={contract.id} contract={contract} />
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <CommercialDeskBanner />
-          <ClientBaseCard />
-          <ContractKindsCard />
-        </>
-      )}{!canContract && <p>Contratos serão liberados pelo roteiro de abertura.</p>}</>},
 {label:"Em trânsito",content:<><Card
         className="mb-5"
         title="Na estrada agora"

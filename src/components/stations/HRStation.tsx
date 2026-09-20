@@ -1,4 +1,4 @@
-import { HorizontalPanels } from '../ui/HorizontalPanels';
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { CareerControls, OvertimePanel } from './WorkforcePanels';
 import { ROLE_MODELS, SHIFT_HOURS, equipmentModel, roleModel } from '../../game/content';
 import {
@@ -458,7 +458,7 @@ export function HRStation() {
         title="👷 Equipe"
         subtitle="Quem trabalha na fábrica e em qual máquina. Máquina sem operador não produz — e operador sem máquina só custa salário."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Funcionários", "label": "Funções e postos"}, {"tab": "Contratação", "label": "Contratar equipe"}, {"tab": "Jornada", "label": "Ver jornada"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Gente na fábrica" value={`${state.employees.length} ${state.employees.length===1?'pessoa':'pessoas'}`} />
         <Stat
           label="Salários por dia"
@@ -481,7 +481,7 @@ export function HRStation() {
           tone={unassigned > 0 ? 'warn' : 'good'}
           sub={roleCount(state, 'supervisor') > 0 ? 'há um supervisor' : 'sem supervisor'}
         />
-      </div></>},
+      </div><OvertimePanel onlyPending/></>},
 {label:"Funcionários",content:<><Card
         className="mb-5"
         title="Sua equipe"

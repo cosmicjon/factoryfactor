@@ -1,5 +1,5 @@
 import { expectedCounterSales } from '../../game/selectors';
-import { HorizontalPanels } from '../ui/HorizontalPanels';
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { ManufacturingOrdersPanel } from './WorkforcePanels';
 import { useState } from 'react';
 
@@ -392,7 +392,7 @@ export function ProductionStation() {
         title="🏭 Produção"
         subtitle="Suas máquinas: quanto cada uma produz, com que acabamento, em que estado e quanto custa manter. Ferramenta certa na máquina certa muda todos esses números."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><p className="mb-4 rounded border border-slate-600 p-3 text-sm">Procura estimada do balcão: {Math.round(expectedCounterSales(state))} peças/dia. A produção automática mantém cerca de um dia dessa procura em estoque, além das necessidades de contratos. Use ordens para definir lotes.</p><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Máquinas", "label": "Operar máquinas"}, {"tab": "Ordens", "label": "Criar ou acompanhar ordens"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Produzindo agora"
           value={`${plantCapacity(state).toFixed(1)} peças/h`}
@@ -404,9 +404,9 @@ export function ProductionStation() {
           sub={`teto das máquinas: ${formatInt(theoreticalDailyOutput(state))} — a diferença é material, oficina e galpão`}
         />
         <Stat
-          label="Acabamento médio"
-          value={plantQuality(state) > 0 ? plantQuality(state).toFixed(0) : '—'}
-          sub="de 0 a 100"
+          label="Procura do balcão"
+          value={`${Math.round(expectedCounterSales(state))} peças/dia`}
+          sub="estimativa com o preço atual"
         />
         <Stat
           label="Máquinas rodando"
@@ -414,7 +414,7 @@ export function ProductionStation() {
           sub={`estado médio ${avgIntegrity.toFixed(0)}%`}
           tone={avgIntegrity > 60 ? 'good' : avgIntegrity > 25 ? 'warn' : 'bad'}
         />
-      </div></>},
+      </div><div className="compact-list">{state.equipment.map(eq=>{const report=equipmentReport(state,eq);return <article key={eq.id}><div><strong>{report.model.name}</strong><small>{report.blocker??(isRunningNow(state,eq)?'Em operação':eq.status==='operando'?'Fora do turno':STATUS_LABEL[eq.status])}</small></div><span className="list-value">{Math.round(eq.integrity)}%<small>estado</small></span></article>;})}</div><details className="panel-details"><summary>Como a produção automática funciona</summary><p className="mb-4 rounded border border-slate-600 p-3 text-sm">Procura estimada do balcão: {Math.round(expectedCounterSales(state))} peças/dia. A produção automática mantém cerca de um dia dessa procura em estoque, além das necessidades de contratos. Use ordens para definir lotes.</p></details></>},
 {label:"Máquinas",content:<><div className="space-y-4">
         {state.equipment.map((eq) => (
           <EquipmentCard key={eq.id} eq={eq} />

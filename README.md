@@ -2,7 +2,7 @@
 
 Jogo de gestão industrial em React, TypeScript, Vite e Three.js. A cena representa produção, equipe, materiais e expedição a partir do estado da partida.
 
-Esta base de desenvolvimento corresponde à versão 14 do Sites, publicada em 18/09/2026, incluindo porta-pallets de três níveis em quatro ruas e expansão gradual de um ou dois racks. Origem do código: commit `8dc08005b9f7b99fba192532e4d6cabe12813338`.
+Esta base de desenvolvimento corresponde à versão 15 do Sites, publicada em 20/09/2026. Inclui os porta-pallets e as expansões da versão anterior, além de painéis ampliáveis, ações principais acessíveis por atalhos, indicadores ajustados para telas estreitas e decisões de horas extras em painel próprio. Origem do código: commit `e129f85fd0c37c45fe47373400281a2a8fa8a56e`.
 
 [Abrir o jogo publicado](https://factoryfactor-live.cosmicjon.chatgpt.site)
 

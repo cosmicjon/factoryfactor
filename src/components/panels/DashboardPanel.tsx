@@ -144,15 +144,6 @@ export function DashboardPanel() {
         />
       </div>
 
-      <div className="mb-5 grid gap-4 lg:grid-cols-2">
-        <Card title="Peças por dia" hint="O que saiu da linha em cada dia já fechado.">
-          <HistoryChart history={history} field="produced" label="Peças produzidas" color="bg-sky-500" />
-        </Card>
-        <Card title="Dinheiro que entrou por dia" hint="Só o que foi recebido em cada dia fechado.">
-          <HistoryChart history={history} field="revenue" label="Entradas" color="bg-emerald-500" />
-        </Card>
-      </div>
-
       <div className="grid gap-4 lg:grid-cols-2">
         <Card
           title="Precisa da sua atenção"
@@ -210,12 +201,21 @@ export function DashboardPanel() {
         </Card>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+<details className="panel-details"><summary>Gráficos dos últimos dias</summary>      <div className="mb-5 grid gap-4 lg:grid-cols-2">
+        <Card title="Peças por dia" hint="O que saiu da linha em cada dia já fechado.">
+          <HistoryChart history={history} field="produced" label="Peças produzidas" color="bg-sky-500" />
+        </Card>
+        <Card title="Dinheiro que entrou por dia" hint="Só o que foi recebido em cada dia fechado.">
+          <HistoryChart history={history} field="revenue" label="Entradas" color="bg-emerald-500" />
+        </Card>
+      </div>
+
+</details><details className="panel-details"><summary>Metas e reputação</summary>      <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <GoalsCard />
         <ReputationCard />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+</details><details className="panel-details"><summary>Patrimônio e números da fábrica</summary>      <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card title="Números da fábrica">
           <div className="grid gap-x-6 md:grid-cols-2">
             <div>
@@ -265,6 +265,6 @@ export function DashboardPanel() {
           <Row label="Projetos de produto concluídos" value={`${state.completedBlueprints.length}`} />
         </Card>
       </div>
-    </div>
+</details>    </div>
   );
 }

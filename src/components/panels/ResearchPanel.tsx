@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 
 import {
   PRODUCT_BLUEPRINTS,
@@ -15,7 +15,6 @@ import { Badge, Bar, Button, Card, Empty, PageTitle, Row, Stat } from '../ui/kit
 
 import { LAB_COST } from '../../game/content';
 
-type Tab = 'tecnologia' | 'produto';
 
 /**
  * Um projeto de produto. Diferente da tecnologia — que melhora o que já existe —
@@ -115,7 +114,6 @@ function BlueprintCard({ bp }: { bp: ProductBlueprint }) {
 
 export function ResearchPanel() {
   const { state, dispatch } = useGame();
-  const [tab, setTab] = useState<Tab>('tecnologia');
 
   const researchers = roleCount(state, 'pesquisador');
   const perDay = state.laboratories * 3 + researchers * 4;
@@ -127,52 +125,14 @@ export function ResearchPanel() {
   const currentName = currentTech?.name ?? (currentBp ? `Projeto ${currentBp.name}` : null);
 
   return (
-    <div>
+    <div className="station-paged">
       <PageTitle
         title="🔬 Pesquisa e desenvolvimento"
         subtitle="Duas frentes saem daqui: tecnologias, que melhoram a fábrica que já existe, e projetos de produto, que criam peça nova no catálogo. O laboratório toca uma de cada vez."
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat
-          label="Pontos acumulados"
-          value={state.researchPoints.toFixed(0)}
-          sub={perDay > 0 ? `ganhando ${perDay} por dia` : 'não está gerando nenhum'}
-          tone={perDay > 0 ? 'good' : 'warn'}
-        />
-        <Stat label="Laboratórios" value={`${state.laboratories}`} sub="cada um rende 3 pontos/dia" />
-        <Stat label="Pesquisadores" value={`${researchers}`} sub="cada um rende 4 pontos/dia" />
-        <Stat
-          label="Concluídos"
-          value={`${state.completedTech.length + state.completedBlueprints.length}`}
-          sub={`${state.completedTech.length} de ${TECHNOLOGIES.length} tecnologias · ${state.completedBlueprints.length} de ${PRODUCT_BLUEPRINTS.length} produtos`}
-        />
-      </div>
-
-      <Card
-        className="mb-5"
-        title="Laboratório"
-        hint="Sem laboratório montado não dá para começar projeto nenhum — nem tecnologia, nem produto."
-        action={
-          <Button disabled={state.cash < LAB_COST} onClick={() => dispatch({ type: 'BUILD_LAB' })}>
-            Montar laboratório · {formatMoney(LAB_COST)}
-          </Button>
-        }
-      >
-        {state.laboratories === 0 ? (
-          <Empty>
-            Nenhum laboratório ainda. Monte o primeiro e contrate um pesquisador na Equipe para
-            começar a juntar pontos.
-          </Empty>
-        ) : (
-          <>
-            <Row label="Laboratórios funcionando" value={`${state.laboratories}`} />
-            <Row label="Pontos ganhos por dia" value={`${perDay}`} />
-          </>
-        )}
-      </Card>
-
-      <Card className="mb-5" title="O que está na prancheta agora">
+      <HorizontalPanels label="Pesquisa" tabs={[
+        {label:'Resumo',content:<><PanelActions actions={[{tab:'Tecnologias',label:'Pesquisar tecnologia'},{tab:'Produtos',label:'Desenvolver produto'},{tab:'Laboratórios',label:'Gerenciar laboratório'}]}/>      <Card className="mb-5" title="O que está na prancheta agora">
         {!current || !currentName ? (
           <Empty>Nenhum projeto em andamento.</Empty>
         ) : (
@@ -197,20 +157,24 @@ export function ResearchPanel() {
         )}
       </Card>
 
-      <div className="mb-4 flex gap-2">
-        <Button
-          variant={tab === 'tecnologia' ? 'primary' : 'ghost'}
-          onClick={() => setTab('tecnologia')}
-        >
-          🔧 Tecnologias
-        </Button>
-        <Button variant={tab === 'produto' ? 'primary' : 'ghost'} onClick={() => setTab('produto')}>
-          📐 Projetos de produto
-        </Button>
+      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat
+          label="Pontos acumulados"
+          value={state.researchPoints.toFixed(0)}
+          sub={perDay > 0 ? `ganhando ${perDay} por dia` : 'não está gerando nenhum'}
+          tone={perDay > 0 ? 'good' : 'warn'}
+        />
+        <Stat label="Laboratórios" value={`${state.laboratories}`} sub="cada um rende 3 pontos/dia" />
+        <Stat label="Pesquisadores" value={`${researchers}`} sub="cada um rende 4 pontos/dia" />
+        <Stat
+          label="Concluídos"
+          value={`${state.completedTech.length + state.completedBlueprints.length}`}
+          sub={`${state.completedTech.length} de ${TECHNOLOGIES.length} tecnologias · ${state.completedBlueprints.length} de ${PRODUCT_BLUEPRINTS.length} produtos`}
+        />
       </div>
 
-      {tab === 'tecnologia' ? (
-        <Card
+</>},
+        {label:'Tecnologias',content:<>        <Card
           title="Tecnologias"
           hint="Melhoram a fábrica inteira de forma permanente. O efeito passa a valer no dia em que o projeto termina."
         >
@@ -265,10 +229,9 @@ export function ResearchPanel() {
               );
             })}
           </div>
-        </Card>
-      ) : (
-        <div className="space-y-4">
-          <Card
+        </Card></>},
+        {label:'Produtos',content:<>        <div className="space-y-4">
+          <details className="panel-details"><summary>Como funcionam os projetos de produto</summary><Card
             title="Como funcionam os projetos de produto"
             hint="Cinco famílias, cada uma com um material base e um processo dominante. Dentro da família os projetos formam corrente: o segundo exige o primeiro."
           >
@@ -279,7 +242,7 @@ export function ResearchPanel() {
               automatizada. O produto projetado entra no catálogo já liberado, mas fora de linha —
               quem manda produzir é você, na estação Vendas.
             </p>
-          </Card>
+          </Card></details>
 
           {PRODUCT_FAMILIES.map((family) => {
             const projetos = blueprintsOfFamily(family.familyId);
@@ -306,8 +269,32 @@ export function ResearchPanel() {
               </Card>
             );
           })}
-        </div>
-      )}
+        </div></>},
+        {label:'Laboratórios',content:<>      <Card
+        className="mb-5"
+        title="Laboratório"
+        hint="Sem laboratório montado não dá para começar projeto nenhum — nem tecnologia, nem produto."
+        action={
+          <Button disabled={state.cash < LAB_COST} onClick={() => dispatch({ type: 'BUILD_LAB' })}>
+            Montar laboratório · {formatMoney(LAB_COST)}
+          </Button>
+        }
+      >
+        {state.laboratories === 0 ? (
+          <Empty>
+            Nenhum laboratório ainda. Monte o primeiro e contrate um pesquisador na Equipe para
+            começar a juntar pontos.
+          </Empty>
+        ) : (
+          <>
+            <Row label="Laboratórios funcionando" value={`${state.laboratories}`} />
+            <Row label="Pontos ganhos por dia" value={`${perDay}`} />
+          </>
+        )}
+      </Card>
+
+</>}
+      ]}/>
     </div>
   );
 }

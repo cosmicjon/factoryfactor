@@ -1,4 +1,4 @@
-import { HorizontalPanels } from '../ui/HorizontalPanels';
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { PalletRackExpansion } from '../ui/PalletRackExpansion';
 import { useState } from 'react';
 
@@ -151,7 +151,7 @@ export function InventoryStation() {
         title="📦 Estoque"
         subtitle="Tudo o que entra no galpão. Cada item ocupa espaço, demora a chegar e pode ser reposto sozinho quando estiver acabando."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><Card title="Reserva de caixa" className="mb-4" hint="Compras automáticas e delegadas só são feitas se este valor continuar no caixa após a compra. Compras manuais continuam sob sua decisão."><label className="block text-sm">Só repor se sobrarem pelo menos (R$)<input aria-label="Reserva mínima de caixa para reposição automática" className="mt-2 w-full rounded bg-slate-900 p-2" type="number" min="0" step="100" value={state.autoReorderCashFloor??5000} onChange={e=>dispatch({type:'SET_CASH_RESERVE',value:Number(e.target.value)})}/></label></Card><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Materiais", "label": "Comprar e repor materiais"}, {"tab": "Entregas", "label": "Ver entregas"}]}/><label className="cash-reserve-setting"><span>Reserva para reposição (R$)</span><input aria-label="Reserva mínima de caixa para reposição automática" type="number" min="0" step="100" value={state.autoReorderCashFloor??5000} onChange={e=>dispatch({type:'SET_CASH_RESERVE',value:Number(e.target.value)})}/><small>Compras automáticas preservam este saldo. Compras manuais seguem sua decisão.</small></label><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Espaço usado"
           value={`${((used / total) * 100).toFixed(0)}%`}
@@ -171,7 +171,7 @@ export function InventoryStation() {
           tone={hasKeeper ? 'good' : 'warn'}
         />
       </div>
-<Card
+<details className="panel-details"><summary>Expandir armazenagem e porta-pallets</summary><Card
         className="mb-5"
         title="Espaço do galpão"
         hint="Peça pronta também ocupa lugar: com o galpão cheio, a produção para de vez."
@@ -185,7 +185,7 @@ export function InventoryStation() {
             comporta 15% menos.
           </p>
         )}
-      </Card></>},
+      </Card></details></>},
 {label:"Entregas",content:<><Card className="mb-5" title="A caminho" hint="Pedidos já pagos, esperando a entrega.">
         {incoming.length === 0 ? (
           <Empty>Nenhum pedido a caminho.</Empty>

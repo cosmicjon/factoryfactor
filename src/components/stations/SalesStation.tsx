@@ -1,4 +1,5 @@
-import { HorizontalPanels } from '../ui/HorizontalPanels';
+import { finishedAllocation } from '../../visual/dock-model';
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useState } from 'react';
 
 import { itemModel } from '../../game/content';
@@ -165,6 +166,7 @@ export function SalesStation() {
   const { state, dispatch } = useGame();
   const quality = plantQuality(state);
   const inLine = state.products.filter((p) => p.unlocked && p.active);
+  const allocation = finishedAllocation(state);
   const totalDemand = inLine.reduce((s, p) => s + demandFor(state, p), 0);
 
   return (
@@ -172,7 +174,7 @@ export function SalesStation() {
         title="📈 Vendas"
         subtitle="O que a fábrica vende, por quanto, e quanto fica reservado para os contratos. Preço mexe direto na procura."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Catálogo", "label": "Ajustar preços e produtos"}, {"tab": "Estratégia", "label": "Ajustar estratégia"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Produtos à venda"
           value={`${inLine.length} de ${state.products.length}`}
@@ -189,7 +191,7 @@ export function SalesStation() {
           label="Estratégia de preço"
           value={POSITIONING.find((p) => p.id === state.strategy.positioning)?.label ?? '—'}
         />
-      </div></>},
+      </div><Card title="Disponível no balcão" hint="Peças já reservadas para contratos ficam fora deste saldo."><div className="compact-list">{inLine.map(product=><article key={product.id}><div><strong>{product.name}</strong><small>{formatMoney(product.price)} por peça · procura de {Math.round(demandFor(state,product))}/dia</small></div><span className="list-value">{Math.floor((allocation.find(a=>a.productId===product.id)?.counter??0)+1e-8)} un.</span></article>)}</div>{inLine.length===0&&<Empty>Nenhum produto ativo. Abra o catálogo para escolher.</Empty>}</Card></>},
 {label:"Estratégia",content:<><Card
         className="mb-5"
         title="Estratégia de preço"

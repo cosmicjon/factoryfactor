@@ -1,4 +1,4 @@
-import { HorizontalPanels } from '../ui/HorizontalPanels';
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useState } from 'react';
 
 import { operationalDiagnosis } from '../../game/advisory';
@@ -506,17 +506,11 @@ export function FinanceStation() {
         title="📊 Finanças"
         subtitle="Duas contas diferentes: o extrato mostra o dinheiro entrando e saindo do caixa; o resultado mostra se a operação se paga."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Extrato", "label": "Consultar extrato"}, {"tab": "Resultado", "label": "Ver lucro e gastos"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Stat
           label="Caixa"
           value={formatMoney(state.cash)}
           tone={state.cash > 10000 ? 'good' : state.cash > 0 ? 'warn' : 'bad'}
-        />
-        <Stat
-          label="Sobrou nos últimos 7 dias"
-          value={formatMoney(week.result)}
-          tone={week.result >= 0 ? 'good' : 'bad'}
-          sub={`R$ ${(week.margin * 100).toFixed(0)} a cada R$ 100 vendidos`}
         />
         <Stat
           label="O caixa dura"
@@ -529,11 +523,18 @@ export function FinanceStation() {
           tone={indicators.cashRunwayDays > 20 ? 'good' : 'warn'}
         />
         <Stat
+          label="Sobrou nos últimos 7 dias"
+          value={formatMoney(week.result)}
+          tone={week.result >= 0 ? 'good' : 'bad'}
+          sub={`R$ ${(week.margin * 100).toFixed(0)} a cada R$ 100 vendidos`}
+        />
+
+        <Stat
           label="A receber de consignação"
           value={formatMoney(state.receivables.reduce((sum, r) => sum + r.amount, 0))}
           sub={
             state.receivables.length > 0
-              ? `${state.receivables.length} nota(s) em aberto`
+              ? `${state.receivables.length} ${state.receivables.length===1?'nota em aberto':'notas em aberto'}`
               : 'nenhuma nota em aberto'
           }
           tone={state.receivables.length > 0 ? 'warn' : 'default'}

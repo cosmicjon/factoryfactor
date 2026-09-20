@@ -1,3 +1,4 @@
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { INITIATIVES, initiative as initiativeById } from '../../game/content';
 import { useGame } from '../../game/context';
 import { averageMorale, formatMoney } from '../../game/selectors';
@@ -14,13 +15,14 @@ export function SustainabilityPanel() {
   const rating = classify(state.sustainability);
 
   return (
-    <div>
+    <div className="station-paged">
       <PageTitle
         title="🌱 Sustentabilidade & Responsabilidade Social"
         subtitle="A fábrica parte do patamar mínimo. Cada iniciativa leva dias para ser implantada e só rende efeito proporcional ao progresso."
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <HorizontalPanels label="Sustentabilidade" tabs={[
+        {label:'Resumo',content:<><PanelActions actions={[{tab:'Iniciativas',label:'Comparar iniciativas'},{tab:'Progresso',label:'Acompanhar implantação'}]}/>      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Índice de sustentabilidade"
           value={`${state.sustainability.toFixed(0)} / 100`}
@@ -43,23 +45,47 @@ export function SustainabilityPanel() {
         />
       </div>
 
-      <Card className="mb-5" title="Posição atual">
-        <Bar
-          label="Índice de sustentabilidade"
-          value={state.sustainability}
-          display={`${state.sustainability.toFixed(0)} / 100`}
-          tone={rating.tone === 'good' ? 'green' : rating.tone === 'warn' ? 'amber' : 'rose'}
-        />
-        <div className="mt-3">
-          <Row label="Base mínima da operação" value="28 pontos" />
-          <Row
-            label="Contribuição das iniciativas"
-            value={`${Math.max(0, state.sustainability - 28).toFixed(0)} pontos`}
-          />
+</>},
+        {label:'Iniciativas',content:<>      <Card title="Iniciativas disponíveis" hint="Investimento à vista, implantação gradual, efeito proporcional ao progresso.">
+        <div className="space-y-3">
+          {INITIATIVES.map((model) => {
+            const running = state.activeInitiatives.some((i) => i.initiativeId === model.initiativeId);
+            return (
+              <div key={model.initiativeId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                    <p className="mt-0.5 text-xs text-slate-400">{model.description}</p>
+                  </div>
+                  <Badge tone={model.type === 'Social' ? 'violet' : 'emerald'}>{model.type}</Badge>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-400 sm:grid-cols-4">
+                  <span>+{model.sustainability} de índice</span>
+                  <span>+{model.reputation} de reputação</span>
+                  <span>{model.implementationDays} dias</span>
+                  <span>
+                    {model.dailyCost > 0 ? `${formatMoney(model.dailyCost)}/dia` : 'sem custeio'}
+                  </span>
+                </div>
+                <div className="mt-3 flex items-center justify-between">
+                  <span className="text-sm font-medium text-slate-200">{formatMoney(model.cost)}</span>
+                  <Button
+                    size="sm"
+                    disabled={running || state.cash < model.cost}
+                    onClick={() =>
+                      dispatch({ type: 'START_INITIATIVE', initiativeId: model.initiativeId })
+                    }
+                  >
+                    {running ? 'Em implantação' : 'Implantar'}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </Card>
-
-      <Card className="mb-5" title="Iniciativas em implantação">
+</>},
+        {label:'Progresso',content:<>      <Card className="mb-5" title="Iniciativas em implantação">
         {state.activeInitiatives.length === 0 ? (
           <Empty>Nenhuma iniciativa em andamento.</Empty>
         ) : (
@@ -101,44 +127,25 @@ export function SustainabilityPanel() {
         )}
       </Card>
 
-      <Card title="Iniciativas disponíveis" hint="Investimento à vista, implantação gradual, efeito proporcional ao progresso.">
-        <div className="space-y-3">
-          {INITIATIVES.map((model) => {
-            const running = state.activeInitiatives.some((i) => i.initiativeId === model.initiativeId);
-            return (
-              <div key={model.initiativeId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
-                    <p className="mt-0.5 text-xs text-slate-400">{model.description}</p>
-                  </div>
-                  <Badge tone={model.type === 'Social' ? 'violet' : 'emerald'}>{model.type}</Badge>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-400 sm:grid-cols-4">
-                  <span>+{model.sustainability} de índice</span>
-                  <span>+{model.reputation} de reputação</span>
-                  <span>{model.implementationDays} dias</span>
-                  <span>
-                    {model.dailyCost > 0 ? `${formatMoney(model.dailyCost)}/dia` : 'sem custeio'}
-                  </span>
-                </div>
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-200">{formatMoney(model.cost)}</span>
-                  <Button
-                    size="sm"
-                    disabled={running || state.cash < model.cost}
-                    onClick={() =>
-                      dispatch({ type: 'START_INITIATIVE', initiativeId: model.initiativeId })
-                    }
-                  >
-                    {running ? 'Em implantação' : 'Implantar'}
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
+</>},
+        {label:'Índice',content:<>      <Card className="mb-5" title="Posição atual">
+        <Bar
+          label="Índice de sustentabilidade"
+          value={state.sustainability}
+          display={`${state.sustainability.toFixed(0)} / 100`}
+          tone={rating.tone === 'good' ? 'green' : rating.tone === 'warn' ? 'amber' : 'rose'}
+        />
+        <div className="mt-3">
+          <Row label="Base mínima da operação" value="28 pontos" />
+          <Row
+            label="Contribuição das iniciativas"
+            value={`${Math.max(0, state.sustainability - 28).toFixed(0)} pontos`}
+          />
         </div>
       </Card>
+
+</>}
+      ]}/>
     </div>
   );
 }

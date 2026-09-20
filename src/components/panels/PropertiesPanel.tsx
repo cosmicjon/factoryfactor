@@ -1,3 +1,4 @@
+import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useState } from 'react';
 
 import { shortDate } from '../../game/calendar';
@@ -241,7 +242,7 @@ function MarketCard({ model }: { model: PropertyModel }) {
       </div>
 
       {!ocupado && (
-        <div className="mt-3 grid gap-2 md:grid-cols-3">
+        <details className="panel-details"><summary>Alugar, financiar ou comprar</summary><div className="mt-3 grid gap-2 md:grid-cols-3">
           {/* Locação */}
           <div className="rounded-md border border-slate-700/60 bg-slate-900/60 p-2.5">
             <p className="text-xs font-medium text-slate-200">Alugar</p>
@@ -327,7 +328,7 @@ function MarketCard({ model }: { model: PropertyModel }) {
               </Button>
             </div>
           </div>
-        </div>
+        </div></details>
       )}
     </div>
   );
@@ -348,13 +349,14 @@ export function PropertiesPanel({ onLocateUnit }: { onLocateUnit?: (id: string) 
   );
 
   return (
-    <div>
+    <div className="station-paged">
       <PageTitle
         title="🏢 Imóveis"
         subtitle="A unidade de operação e as filiais. O imóvel é o que dá espaço de depósito, vaga de máquina e o endereço de onde a carga sai — e cada região cobra por isso de um jeito."
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <HorizontalPanels label="Imóveis" tabs={[
+        {label:'Resumo',content:<><PanelActions actions={[{tab:'Unidades',label:'Gerenciar plantas'},{tab:'Ofertas',label:'Comparar imóveis'}]}/>      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Unidades"
           value={`${state.properties.length}`}
@@ -380,9 +382,8 @@ export function PropertiesPanel({ onLocateUnit }: { onLocateUnit?: (id: string) 
         />
       </div>
 
-      <RegionMap />
-
-      <Card
+</>},
+        {label:'Unidades',content:<>      <Card
         className="mb-5"
         title="Suas unidades"
         hint="Cada unidade soma armazenagem e vagas de máquina. A logística da operação é a média delas, ponderada pelo tamanho."
@@ -406,7 +407,8 @@ export function PropertiesPanel({ onLocateUnit }: { onLocateUnit?: (id: string) 
         </div>
       </Card>
 
-      <Card
+</>},
+        {label:'Ofertas',content:<>      <Card
         title="Mercado imobiliário"
         hint="Três formas de entrar em cada imóvel: alugar (mensalidade), financiar (entrada e parcela, com 90 dias de operação) ou comprar à vista."
         action={
@@ -444,6 +446,9 @@ export function PropertiesPanel({ onLocateUnit }: { onLocateUnit?: (id: string) 
           ))}
         </div>
       </Card>
+</>},
+        {label:'Regiões',content:<RegionMap/>}
+      ]}/>
     </div>
   );
 }
