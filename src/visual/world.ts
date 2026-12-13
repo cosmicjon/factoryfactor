@@ -170,7 +170,7 @@ export class FactoryWorld {
   if(wallModels.every(Boolean)){wallModels.forEach(model=>g.add(model!));}
   else{box(g,0,1.35,north+.3,53,2.7,.3,'#b0c5cd');box(g,0,2.7,north+.3,53,.14,.4,'#829ca8');
    for(let x=-25;x<=25;x+=5){box(g,x,2,north+.51,3.7,.9,.035,'#668f9f');box(g,x,2,north+.57,.07,.9,.06,WHITE);box(g,x,1.5,north+.57,3.7,.08,.06,WHITE);}}
-  for(const x of [-26,26])for(let z=north+1;z<17;z+=10){box(g,x,2,z,.36,4,.36,'#7f9bab');box(g,x,.4,z,.52,.8,.52,'#e4b246');}
+  for(const x of [-26,26])for(let z=north+1;z<17;z+=10){const pillar=buildEnvironmentProp('env:pillar',{x,z});if(pillar)g.add(pillar);else{box(g,x,2,z,.36,4,.36,'#7f9bab');box(g,x,.4,z,.52,.8,.52,'#e4b246');}}
   for(const sector of layout.sectors){const [x,z]=sector.center,[w,d]=sector.size;box(g,x,-.06,z,w,.08,d,sector.id==='producao'?'#bad0d2':sector.id==='estoque'?'#d7d4c3':sector.id==='logistica'?'#c2d0df':'#d2dce0');
    for(const zz of [z-d/2,z+d/2])box(g,x,.012,zz,w,.025,.09,sector.color);for(const xx of [x-w/2,x+w/2])box(g,xx,.012,z,.09,.025,d,sector.color);
    if(sector.id!=='financas'&&sector.id!=='vendas'&&!(sector.id==='logistica'&&x===0))floorLabel(g,sector.name.toUpperCase(),x,z+d/2-.8,Math.min(w-2,8),sector.color);
