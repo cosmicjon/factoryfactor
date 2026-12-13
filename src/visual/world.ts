@@ -134,7 +134,7 @@ export class FactoryWorld {
   this.buildFixed();mergeStatic(this.fixed);
   // Load optimized GLBs in the background. The current procedural scene remains
   // immediately available and is rebuilt only after assets have resolved.
-  void preloadModels(['production-machine','worker','truck']).then(()=>{if(!this.disposed&&this.state&&this.frame)this.update(this.state,this.frame,this.labels);});
+  void preloadModels(['production-machine','worker','truck','desk','pallet']).then(()=>{if(!this.disposed&&this.state&&this.frame)this.update(this.state,this.frame,this.labels);});
   this.renderer.domElement.addEventListener('pointerdown',this.pointerDown);this.renderer.domElement.addEventListener('pointerup',this.pointerUp);
   this.renderer.domElement.addEventListener('webglcontextlost',this.contextLost);
   this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.resize();this.animate(0);
