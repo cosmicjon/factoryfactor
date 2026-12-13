@@ -261,7 +261,8 @@ export class FactoryWorld {
   });
   const activeIds=new Set(s.employees.map(e=>e.id));for(const id of this.positions.keys())if(!activeIds.has(id))this.positions.delete(id);
   s.employees.forEach((e,i)=>{const place=employeePlace(s,i);if(!place.working){this.positions.delete(e.id);this.targets.delete(e.id);return;}const sub=new THREE.Group();const target=new THREE.Vector3(place.point[0],0,place.point[1]);const wasTarget=this.targets.get(e.id);const old=oldActors.get(e.id);const sameTarget=wasTarget&&wasTarget.distanceToSquared(target)<.001;const inFlight=old&&old.start.distanceToSquared(old.target)>.015&&old.group.position.distanceToSquared(target)>.01;const start=sameTarget?(inFlight?(newHour?old!.group.position.clone():old!.start.clone()):target.clone()):this.positions.get(e.id)?.clone()??(priorState?new THREE.Vector3(-23,0,16):target.clone());this.targets.set(e.id,target.clone());sub.position.copy(start);g.add(sub);const character=getCachedModel('worker');
-   const parts=character?{arms:[] as THREE.Mesh[],legs:[] as THREE.Mesh[]} : worker(sub,ROLE_COLORS[e.role]);
+   const animatedMeshes=(names:string[])=>names.map(name=>character?.getObjectByName(name)).filter((part):part is THREE.Mesh=>part instanceof THREE.Mesh);
+   const parts=character?{arms:animatedMeshes(['arm','arm_1']),legs:animatedMeshes(['leg','leg_1'])} : worker(sub,ROLE_COLORS[e.role]);
    if(character){sub.add(character);recolorModel(character,{role:e.role});}
    this.actors.push({group:sub,arms:parts.arms,legs:parts.legs,start,target,working:place.working,role:e.role,task:place.task,index:i});this.positions.set(e.id,start.clone());const tag=label(sub,`${e.name} · ${roleModelName(e.role)}`,0,2,0);tag.userData.detail=true;tag.userData.crew=true;});
   // Each bin is an explicitly aggregated lot; its count/height scales with stock.
