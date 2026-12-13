@@ -44,11 +44,12 @@ function floorLabel(g:THREE.Object3D,text:string,x:number,z:number,w:number,c:st
  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w*140/1024),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.055,z);m.userData={surfaceCanvas:canvas,surfaceWidth:w,surfaceHeight:w*140/1024};g.add(m);
 }
 function desk(g:THREE.Object3D,x:number,z:number,color:string){
+ const asset=getCachedModel('desk');if(asset){asset.position.set(x,0,z);g.add(asset);return;}
  box(g,x,.85,z,2.2,.18,1.25,'#c7d4d8');box(g,x-.8,.43,z,.16,.85,.9,NAVY);box(g,x+.8,.43,z,.16,.85,.9,NAVY);
  box(g,x,1.34,z-.23,.88,.64,.1,NAVY);box(g,x,1.35,z-.16,.72,.45,.025,color);box(g,x,.98,z,.13,.3,.12,NAVY);
  box(g,x,.98,z+.28,.72,.055,.23,'#758993');box(g,x,.55,z+1,.67,.13,.62,NAVY);box(g,x,.9,z+1.27,.67,.7,.1,NAVY);
 }
-function pallet(g:THREE.Object3D,x:number,z:number){for(let i=0;i<4;i++)box(g,x-.45+i*.3,.16,z,.22,.12,1.2,'#a58355');box(g,x,.07,z-.4,1.2,.1,.15,'#886b48');box(g,x,.07,z+.4,1.2,.1,.15,'#886b48');}
+function pallet(g:THREE.Object3D,x:number,z:number){const asset=getCachedModel('pallet');if(asset){asset.position.set(x,0,z);g.add(asset);return;}for(let i=0;i<4;i++)box(g,x-.45+i*.3,.16,z,.22,.12,1.2,'#a58355');box(g,x,.07,z-.4,1.2,.1,.15,'#886b48');box(g,x,.07,z+.4,1.2,.1,.15,'#886b48');}
 /** Package silhouettes identify the product; straps identify its destination. */
 function cargoFigure(g:THREE.Object3D,style:CargoStyle,productId?:string){
  if(style==='insumo'){box(g,0,.36,0,.78,.7,.78,'#dda63e');box(g,0,.73,0,.83,.08,.83,'#ecd4a0');return;}
