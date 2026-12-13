@@ -116,10 +116,10 @@ export class FactoryWorld {
  mode='3D';scene=new THREE.Scene();camera:THREE.OrthographicCamera;renderer:THREE.WebGLRenderer|CanvasSceneRenderer;controls:OrbitControls;
  financial=new FinanceScene({box,cylinder,label,clear:clearGroup});
  metrics=new MetricsScene();
- root=new THREE.Group();fixed=new THREE.Group();dynamic=new THREE.Group();tags=new THREE.Group();cargo=new THREE.Group();forkliftLayer=new THREE.Group();forklifts=new ForkliftFleetManager(this.forkliftLayer);
+ root=new THREE.Group();fixed=new THREE.Group();dynamic=new THREE.Group();tags=new THREE.Group();cargo=new THREE.Group();
  focusedUnit='';layoutKey='';visualKey='';state:GameState|null=null;frame:Frame|null=null;labels=true;elapsed=0;lastTime=0;raf=0;resizeObserver:ResizeObserver;disposed=false;
  routeVehicles:{group:THREE.Group;start:THREE.Vector3;end:THREE.Vector3}[]=[];
- forkliftLayer=new THREE.Group();forklifts:ForkliftFleetManager;
+ forkliftLayer=new THREE.Group();forklifts=new ForkliftFleetManager(this.forkliftLayer);
  moving:{group:THREE.Group;flow:Flow;delay:number;tag:THREE.Sprite}[]=[];
  actors:{group:THREE.Group;arms:THREE.Mesh[];legs:THREE.Mesh[];start:THREE.Vector3;target:THREE.Vector3;working:boolean;role:string;task:string;index:number}[]=[];
  machines:{part?:THREE.Mesh;base?:number;id:string;rotor?:THREE.Object3D}[]=[];
@@ -373,7 +373,7 @@ export class FactoryWorld {
   }
  }
 
- dispose(){this.forklifts.clear();this.metrics.dispose();this.financial.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
+ dispose(){this.forklifts.clear();this.metrics.dispose();this.financial.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);clearGroup(this.forkliftLayer);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
 }
 function along(points:THREE.Vector3[],p:number){let total=0;const lengths=[];for(let i=1;i<points.length;i++){const len=points[i].distanceTo(points[i-1]);lengths.push(len);total+=len;}let dist=total*p;for(let i=0;i<lengths.length;i++){if(dist<=lengths[i]&&lengths[i]>0)return points[i].clone().lerp(points[i+1],dist/lengths[i]);dist-=lengths[i];}return points[points.length-1].clone();}
 
