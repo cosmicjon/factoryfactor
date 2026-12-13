@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { getCachedModel } from './loader';
-import type { DockPoint } from '../dock-layout';
 
 export function buildEnvironmentProp(
   id: 'env:wall' | 'env:pillar' | 'env:rack',
