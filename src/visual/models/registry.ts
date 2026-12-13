@@ -1,25 +1,22 @@
 import type * as THREE from 'three';
 
-export type ModelCategory = 'environment' | 'machines' | 'vehicles' | 'props' | 'characters';
+export type ModelCategory = 'environment' | 'machines' | 'vehicles' | 'props' | 'characters' | 'docks';
 export type ModelId =
   | 'floor-module' | 'wall-module' | 'dock' | 'pallet-rack'
   | 'production-machine' | 'workbench' | 'laboratory'
   | 'truck' | 'forklift-gas' | 'forklift-electric'
-  | 'pallet' | 'box' | 'finance-stack' | 'desk'
-  | 'worker';
+  | 'pallet' | 'box' | 'finance-stack' | 'desk' | 'worker'
+  | 'env:wall' | 'env:pillar' | 'env:rack' | 'dock:bay' | 'vehicle:forklift';
 
 export interface ModelDefinition {
   id: ModelId;
   category: ModelCategory;
-  path: `/models/${ModelCategory}/${string}.glb`;
-  /** World scale. Assets are authored at 1 unit = 1 floorPlan metre. */
+  path: string;
   scale: readonly [number, number, number];
-  /** Required asset origin: centre of the bottom face at y = 0. */
   pivot: 'bottom-center';
-  /** Required asset forward axis. */
   forward: '+Z';
-  /** CPU Canvas renderer budget, including all visible triangles. */
-  maxTriangles: 800;
+  maxTriangles: number;
+  requiredNodes?: readonly string[];
   fallback: 'procedural';
 }
 
@@ -27,19 +24,14 @@ const define = (
   id: ModelId,
   category: ModelCategory,
   file: string,
+  maxTriangles = 800,
+  requiredNodes?: readonly string[],
 ): ModelDefinition => ({
-  id,
-  category,
-  path: `/models/${category}/${file}.glb`,
-  scale: [1, 1, 1],
-  pivot: 'bottom-center',
-  forward: '+Z',
-  maxTriangles: 800,
-  fallback: 'procedural',
+  id, category, path: `/models/${category}/${file}.glb`,
+  scale: [1, 1, 1], pivot: 'bottom-center', forward: '+Z',
+  maxTriangles, requiredNodes, fallback: 'procedural',
 });
 
-/** Paths are stable public URLs; procedural geometry remains the runtime fallback
- * until the corresponding optimized GLB is committed. */
 export const MODEL_REGISTRY: Readonly<Record<ModelId, ModelDefinition>> = {
   'floor-module': define('floor-module', 'environment', 'floor-module'),
   'wall-module': define('wall-module', 'environment', 'wall-module'),
@@ -56,6 +48,11 @@ export const MODEL_REGISTRY: Readonly<Record<ModelId, ModelDefinition>> = {
   'finance-stack': define('finance-stack', 'props', 'finance-stack'),
   desk: define('desk', 'props', 'desk'),
   worker: define('worker', 'characters', 'worker'),
+  'env:wall': define('env:wall', 'environment', 'wall_segment', 150, ['wall_segment']),
+  'env:pillar': define('env:pillar', 'environment', 'pillar', 150, ['pillar']),
+  'env:rack': define('env:rack', 'environment', 'rack_bay', 150, ['rack_bay']),
+  'dock:bay': define('dock:bay', 'docks', 'dock', 400, ['dock_platform', 'dock_shelter', 'dock_accent']),
+  'vehicle:forklift': define('vehicle:forklift', 'vehicles', 'forklift', 500, ['body', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'mast_carriage', 'cargo_slot']),
 };
 
 export type ProceduralFallback = (id: ModelId, definition: ModelDefinition) => THREE.Object3D;
