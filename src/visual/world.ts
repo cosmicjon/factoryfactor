@@ -218,7 +218,7 @@ export class FactoryWorld {
    else{box(g,x,.025,z,3.4,.06,5.2,'#aabfc9');box(g,x+side*.45,.25,z,1.3,.45,4.4,'#708b99');
     box(g,x-side*.4,.075,z-2.6,3.5,.05,.16,d.color);box(g,x-side*.4,.075,z+2.6,3.5,.05,.16,d.color);
     for(const zz of [z-2.2,z+2.2]){box(g,x,1.3,zz,.22,2.6,.22,NAVY);for(let i=0;i<5;i++)box(g,x+side*.12,.25+i*.45,zz,.04,.2,.23,d.color);}
-    for(let i=0;i<6;i++)box(g,x-side*.8+i*side*.5,.08,z, .24,.03,.14,d.color);}}
+    for(let i=0;i<6;i++)box(g,x-side*.8+i*side*.5,.08,z, .24,.03,.14,d.color);}
    floorLabel(g,`DOCA ${d.number}`,x-side*1.7,z,3.5,d.color);
    const picker=new THREE.Mesh(new THREE.BoxGeometry(5,.3,6),new THREE.MeshBasicMaterial({visible:false}));picker.position.set(x,.1,z);picker.userData.sector=d.sector;this.pickables.push(picker);this.scene.add(picker);
   }
