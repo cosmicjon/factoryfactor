@@ -15,6 +15,8 @@ import { FinanceScene } from './finance-scene';
 import { MetricsScene } from './metrics-scene';
 import type { ChartId } from './metrics-model';
 import { floorPlan, plantAreas, productionSlotPoint, laboratoryPoint, RACK_STREET_X } from './plant-layout';
+import { getCachedModel, preloadModels } from './models/loader';
+import { recolorModel } from './models/recolor';
 export type WorldCommand='home'|'zoomIn'|'zoomOut'|'rotate'|'top'|`plant:${string}`;
 const WHITE='#e7edf0', NAVY='#334754';
 const boxes=new THREE.BoxGeometry(1,1,1);
@@ -115,7 +117,7 @@ export class FactoryWorld {
  routeVehicles:{group:THREE.Group;start:THREE.Vector3;end:THREE.Vector3}[]=[];
  moving:{group:THREE.Group;flow:Flow;delay:number;tag:THREE.Sprite}[]=[];
  actors:{group:THREE.Group;arms:THREE.Mesh[];legs:THREE.Mesh[];start:THREE.Vector3;target:THREE.Vector3;working:boolean;role:string;task:string;index:number}[]=[];
- machines:{part:THREE.Mesh;base:number;id:string;rotor?:THREE.Mesh}[]=[];
+ machines:{part?:THREE.Mesh;base?:number;id:string;rotor?:THREE.Object3D}[]=[];
  positions=new Map<string,THREE.Vector3>();targets=new Map<string,THREE.Vector3>();pickables:THREE.Mesh[]=[];pointerStart={x:0,y:0};sun:THREE.DirectionalLight;hemisphere:THREE.HemisphereLight;
  constructor(public host:HTMLDivElement,public onSelect:(id:ViewId)=>void,public onChart:(id:ChartId)=>void=()=>{}){
   this.scene.background=new THREE.Color('#c2d5df');
@@ -128,6 +130,9 @@ export class FactoryWorld {
   this.hemisphere=new THREE.HemisphereLight('#f0f9ff','#688a94',2.35);this.scene.add(this.hemisphere);
   this.sun=new THREE.DirectionalLight('#fff3db',2.8);this.sun.position.set(-20,40,20);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-45,right:45,top:45,bottom:-45,near:.5,far:100});this.sun.shadow.bias=-.001;this.sun.shadow.normalBias=.04;this.scene.add(this.sun);
   this.buildFixed();mergeStatic(this.fixed);
+  // Load optimized GLBs in the background. The current procedural scene remains
+  // immediately available and is rebuilt only after assets have resolved.
+  void preloadModels().then(()=>{if(!this.disposed&&this.state&&this.frame)this.update(this.state,this.frame,this.labels);});
   this.renderer.domElement.addEventListener('pointerdown',this.pointerDown);this.renderer.domElement.addEventListener('pointerup',this.pointerUp);
   this.renderer.domElement.addEventListener('webglcontextlost',this.contextLost);
   this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.resize();this.animate(0);
@@ -234,7 +239,12 @@ export class FactoryWorld {
   if(labels)for(const rack of layout.palletRacks)label(this.tags,`${rack.id.replace('rack-','PP-')} · Rua ${rack.street}`,rack.point[0],4.9,rack.point[1],'#f4f8fa','#416d88',3.5);
   s.equipment.forEach((eq,i)=>{const [x,z]=machinePoint(i,s);const model=equipmentModel(eq.modelId);const sub=new THREE.Group();sub.position.set(x,0,z);g.add(sub);
    const color=eq.status==='quebrado'?'#a66b69':eq.status==='manutencao'?'#d39644':model.tag==='manual'?'#427f91':model.tag==='usinagem'?'#559f99':'#7195bd';
-   if(eq.modelId==='prensa-pm100'){box(sub,0,.2,0,2.6,.4,1.8,NAVY);for(const xx of [-1,1])box(sub,xx,1.55,0,.38,2.7,1.3,color);box(sub,0,2.9,0,2.5,.45,1.4,color);box(sub,0,1.05,.2,2.5,.22,1.5,'#b6c7cd');cylinder(sub,0,2.55,0,.3,.5,'#aac0ca');const part=box(sub,0,1.9,0,1.3,.35,1.15,'#d9e3e6');this.machines.push({part,base:1.9,id:eq.id});
+   const machineAsset=getCachedModel('production-machine');
+   if(machineAsset){
+    sub.add(machineAsset);
+    const rotor=machineAsset.getObjectByName('rotor');
+    this.machines.push({id:eq.id,rotor});
+   } else if(eq.modelId==='prensa-pm100'){box(sub,0,.2,0,2.6,.4,1.8,NAVY);for(const xx of [-1,1])box(sub,xx,1.55,0,.38,2.7,1.3,color);box(sub,0,2.9,0,2.5,.45,1.4,color);box(sub,0,1.05,.2,2.5,.22,1.5,'#b6c7cd');cylinder(sub,0,2.55,0,.3,.5,'#aac0ca');const part=box(sub,0,1.9,0,1.3,.35,1.15,'#d9e3e6');this.machines.push({part,base:1.9,id:eq.id});
    } else if(model.tag==='manual'){
     for(const xx of [-1.2,1.2])for(const zz of [-.55,.55])box(sub,xx,.53,zz,.18,1.06,.18,NAVY);
     box(sub,0,1.12,0,3,.2,1.5,color);box(sub,-.5,1.3,0,.85,.15,.52,'#9ab0bc');box(sub,.7,1.5,-.3,.4,.6,.4,NAVY);const part=box(sub,.7,1.56,.1,.55,.15,.4,'#d3e0e3');this.machines.push({part,base:1.56,id:eq.id});
@@ -248,7 +258,10 @@ export class FactoryWorld {
    if(labels){label(this.tags,model.name,x,3.7,z,'#f5f8fa','#263f50',5.3);label(this.tags,`${Math.round(eq.integrity)}% · ${status}`,x,3.12,z,'#263f50','#edf3f4',5.3);}
   });
   const activeIds=new Set(s.employees.map(e=>e.id));for(const id of this.positions.keys())if(!activeIds.has(id))this.positions.delete(id);
-  s.employees.forEach((e,i)=>{const place=employeePlace(s,i);if(!place.working){this.positions.delete(e.id);this.targets.delete(e.id);return;}const sub=new THREE.Group();const target=new THREE.Vector3(place.point[0],0,place.point[1]);const wasTarget=this.targets.get(e.id);const old=oldActors.get(e.id);const sameTarget=wasTarget&&wasTarget.distanceToSquared(target)<.001;const inFlight=old&&old.start.distanceToSquared(old.target)>.015&&old.group.position.distanceToSquared(target)>.01;const start=sameTarget?(inFlight?(newHour?old!.group.position.clone():old!.start.clone()):target.clone()):this.positions.get(e.id)?.clone()??(priorState?new THREE.Vector3(-23,0,16):target.clone());this.targets.set(e.id,target.clone());sub.position.copy(start);g.add(sub);const parts=worker(sub,ROLE_COLORS[e.role]);this.actors.push({group:sub,arms:parts.arms,legs:parts.legs,start,target,working:place.working,role:e.role,task:place.task,index:i});this.positions.set(e.id,start.clone());const tag=label(sub,`${e.name} · ${roleModelName(e.role)}`,0,2,0);tag.userData.detail=true;tag.userData.crew=true;});
+  s.employees.forEach((e,i)=>{const place=employeePlace(s,i);if(!place.working){this.positions.delete(e.id);this.targets.delete(e.id);return;}const sub=new THREE.Group();const target=new THREE.Vector3(place.point[0],0,place.point[1]);const wasTarget=this.targets.get(e.id);const old=oldActors.get(e.id);const sameTarget=wasTarget&&wasTarget.distanceToSquared(target)<.001;const inFlight=old&&old.start.distanceToSquared(old.target)>.015&&old.group.position.distanceToSquared(target)>.01;const start=sameTarget?(inFlight?(newHour?old!.group.position.clone():old!.start.clone()):target.clone()):this.positions.get(e.id)?.clone()??(priorState?new THREE.Vector3(-23,0,16):target.clone());this.targets.set(e.id,target.clone());sub.position.copy(start);g.add(sub);const character=getCachedModel('worker');
+   const parts=character?{arms:[] as THREE.Mesh[],legs:[] as THREE.Mesh[]} : worker(sub,ROLE_COLORS[e.role]);
+   if(character){sub.add(character);recolorModel(character,{role:e.role});}
+   this.actors.push({group:sub,arms:parts.arms,legs:parts.legs,start,target,working:place.working,role:e.role,task:place.task,index:i});this.positions.set(e.id,start.clone());const tag=label(sub,`${e.name} · ${roleModelName(e.role)}`,0,2,0);tag.userData.detail=true;tag.userData.crew=true;});
   // Each bin is an explicitly aggregated lot; its count/height scales with stock.
   s.stock.forEach((line,i)=>{const [x,z]=stockPoint(i);const item=itemModel(line.itemId);const n=Math.min(12,Math.ceil(line.qty/(item.unit==='kg'?25:item.unit==='L'?10:20)));
    for(let j=0;j<n;j++){const xx=x-1.1+(j%3)*1.1,zz=z+(Math.floor(j/3)%2)*.6-.3,y=.77+Math.floor(j/6)*1.25;box(g,xx,y,zz,.92,.69,.5,line.itemId==='aco-1020'?'#819bab':item.category==='suprimento'?'#7fa999':'#c39b67');if(line.itemId==='aco-1020')for(let k=0;k<3;k++)box(g,xx,y-.22+k*.2,zz+.26,.89,.02,.02,'#c2d1d7');}
@@ -318,7 +331,7 @@ export class FactoryWorld {
     }
     this.positions.set(s.employees[a.index].id,a.group.position.clone());
    }
-   for(const m of this.machines){if(!s.paused&&this.frame?.runningIds.includes(m.id)&&s.equipment.some(eq=>eq.id===m.id&&isRunningNow(s,eq)))m.part.position.y=m.base+Math.sin((s.hour+this.elapsed)*18)*.12;}
+   for(const m of this.machines){if(!s.paused&&this.frame?.runningIds.includes(m.id)&&s.equipment.some(eq=>eq.id===m.id&&isRunningNow(s,eq))){if(m.part&&m.base!==undefined)m.part.position.y=m.base+Math.sin((s.hour+this.elapsed)*18)*.12;if(m.rotor)m.rotor.rotation.y+=dt*8;}}
    if(!s.paused)for(const vehicle of this.routeVehicles)vehicle.group.position.copy(vehicle.start).lerp(vehicle.end,p);
    for(const m of this.moving){const q=Math.max(0,Math.min(1,(p-m.delay)/.82));m.group.visible=p<.999;const [x,z]=m.flow.from,[xx,zz]=m.flow.to;const route=m.flow.waypoints?.map(([px,pz])=>new THREE.Vector3(px,.15,pz))??[new THREE.Vector3(x,.15,z),new THREE.Vector3(x,.15,7),new THREE.Vector3(xx,.15,7),new THREE.Vector3(xx,.15,zz)];const pos=along(route,q);m.group.position.copy(pos);}
   }
