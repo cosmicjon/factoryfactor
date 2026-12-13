@@ -17,8 +17,8 @@ export function buildEnvironmentProp(
 export interface DockVisualData {
   number: number;
   color: string;
-  point: DockPoint;
-  street: DockPoint;
+  point: readonly [number, number];
+  street: readonly [number, number];
 }
 
 export function buildDockVisual(dock: DockVisualData): THREE.Group | null {
