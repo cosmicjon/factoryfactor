@@ -5,6 +5,7 @@ import { MODEL_REGISTRY, type ModelId, type ProceduralFallback } from './registr
 
 const loader = new GLTFLoader();
 const modelCache = new Map<ModelId, Promise<THREE.Group>>();
+const resolvedModels = new Map<ModelId, THREE.Group>();
 
 /** Load each GLB once. Failed/missing assets are evicted so a later retry can work. */
 export function preloadModel(id: ModelId): Promise<THREE.Group> {
@@ -18,6 +19,7 @@ export function preloadModel(id: ModelId): Promise<THREE.Group> {
         node.userData.tintTarget = node.name;
       }
     });
+    resolvedModels.set(id, scene);
     return scene;
   }).catch((error: unknown) => {
     modelCache.delete(id);
@@ -26,6 +28,16 @@ export function preloadModel(id: ModelId): Promise<THREE.Group> {
 
   modelCache.set(id, pending);
   return pending;
+}
+
+/** Synchronous clone access for scene builders; undefined means not loaded yet. */
+export function getCachedModel(id: ModelId): THREE.Object3D | undefined {
+  const source = resolvedModels.get(id);
+  if (!source) return undefined;
+  const instance = cloneSkeleton(source);
+  instance.scale.set(...MODEL_REGISTRY[id].scale);
+  instance.name = id;
+  return instance;
 }
 
 export async function preloadModels(ids: readonly ModelId[] = Object.keys(MODEL_REGISTRY) as ModelId[]) {
@@ -52,4 +64,5 @@ export async function createModel(
 
 export function clearModelCache() {
   modelCache.clear();
+  resolvedModels.clear();
 }
