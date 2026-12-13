@@ -17,6 +17,8 @@ import type { ChartId } from './metrics-model';
 import { floorPlan, plantAreas, productionSlotPoint, laboratoryPoint, RACK_STREET_X } from './plant-layout';
 import { getCachedModel, preloadModels } from './models/loader';
 import { recolorModel } from './models/recolor';
+import { buildDockVisual, buildEnvironmentProp } from './models/world-integration';
+import { ForkliftFleetManager } from './models/forklift';
 export type WorldCommand='home'|'zoomIn'|'zoomOut'|'rotate'|'top'|`plant:${string}`;
 const WHITE='#e7edf0', NAVY='#334754';
 const boxes=new THREE.BoxGeometry(1,1,1);
@@ -114,9 +116,10 @@ export class FactoryWorld {
  mode='3D';scene=new THREE.Scene();camera:THREE.OrthographicCamera;renderer:THREE.WebGLRenderer|CanvasSceneRenderer;controls:OrbitControls;
  financial=new FinanceScene({box,cylinder,label,clear:clearGroup});
  metrics=new MetricsScene();
- root=new THREE.Group();fixed=new THREE.Group();dynamic=new THREE.Group();tags=new THREE.Group();cargo=new THREE.Group();
+ root=new THREE.Group();fixed=new THREE.Group();dynamic=new THREE.Group();tags=new THREE.Group();cargo=new THREE.Group();forkliftLayer=new THREE.Group();forklifts=new ForkliftFleetManager(this.forkliftLayer);
  focusedUnit='';layoutKey='';visualKey='';state:GameState|null=null;frame:Frame|null=null;labels=true;elapsed=0;lastTime=0;raf=0;resizeObserver:ResizeObserver;disposed=false;
  routeVehicles:{group:THREE.Group;start:THREE.Vector3;end:THREE.Vector3}[]=[];
+ forkliftLayer=new THREE.Group();forklifts:ForkliftFleetManager;
  moving:{group:THREE.Group;flow:Flow;delay:number;tag:THREE.Sprite}[]=[];
  actors:{group:THREE.Group;arms:THREE.Mesh[];legs:THREE.Mesh[];start:THREE.Vector3;target:THREE.Vector3;working:boolean;role:string;task:string;index:number}[]=[];
  machines:{part?:THREE.Mesh;base?:number;id:string;rotor?:THREE.Object3D}[]=[];
@@ -128,13 +131,13 @@ export class FactoryWorld {
   catch{this.renderer=new CanvasSceneRenderer();this.mode='isometric';}
   host.appendChild(this.renderer.domElement);this.renderer.domElement.style.touchAction='none';
   this.controls=new OrbitControls(this.camera,this.renderer.domElement);this.controls.enableDamping=true;this.controls.dampingFactor=.09;this.controls.minPolarAngle=.12;this.controls.maxPolarAngle=Math.PI/2.35;this.controls.minZoom=.55;this.controls.maxZoom=8;this.controls.maxDistance=120;this.controls.target.set(0,0,1);this.controls.rotateSpeed=.65;this.controls.zoomSpeed=.8;
-  this.scene.add(this.root);this.root.add(this.fixed,this.dynamic,this.tags,this.cargo,this.financial.root,this.metrics.root);
+  this.scene.add(this.root);this.root.add(this.fixed,this.dynamic,this.tags,this.cargo,this.forkliftLayer,this.financial.root,this.metrics.root);
   this.hemisphere=new THREE.HemisphereLight('#f0f9ff','#688a94',2.35);this.scene.add(this.hemisphere);
   this.sun=new THREE.DirectionalLight('#fff3db',2.8);this.sun.position.set(-20,40,20);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-45,right:45,top:45,bottom:-45,near:.5,far:100});this.sun.shadow.bias=-.001;this.sun.shadow.normalBias=.04;this.scene.add(this.sun);
   this.buildFixed();mergeStatic(this.fixed);
   // Load optimized GLBs in the background. The current procedural scene remains
   // immediately available and is rebuilt only after assets have resolved.
-  void preloadModels(['production-machine','worker','truck','desk','pallet']).then(()=>{if(!this.disposed&&this.state&&this.frame)this.update(this.state,this.frame,this.labels);});
+  void preloadModels(['production-machine','worker','truck','desk','pallet','env:wall','env:pillar','env:rack','dock:bay','vehicle:forklift']).then(()=>{if(!this.disposed&&this.state&&this.frame){this.layoutKey='';this.update(this.state,this.frame,this.labels);}});
   this.renderer.domElement.addEventListener('pointerdown',this.pointerDown);this.renderer.domElement.addEventListener('pointerup',this.pointerUp);
   this.renderer.domElement.addEventListener('webglcontextlost',this.contextLost);
   this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.resize();this.animate(0);
@@ -163,8 +166,10 @@ export class FactoryWorld {
   box(g,0,.05,north,54,.32,.35,NAVY);box(g,-27,.05,centerZ,.35,.32,depth,NAVY);box(g,27,.05,centerZ,.35,.32,depth,NAVY);
   // The shell encloses the whole occupied plan, including capacity reserved
   // for acquired properties, extra racks, finished goods and laboratories.
-  box(g,0,1.35,north+.3,53,2.7,.3,'#b0c5cd');box(g,0,2.7,north+.3,53,.14,.4,'#829ca8');
-  for(let x=-25;x<=25;x+=5){box(g,x,2,north+.51,3.7,.9,.035,'#668f9f');box(g,x,2,north+.57,.07,.9,.06,WHITE);box(g,x,1.5,north+.57,3.7,.08,.06,WHITE);}
+  const wallModels=Array.from({length:53},(_,i)=>buildEnvironmentProp('env:wall',{x:-26+i,z:north+.3}));
+  if(wallModels.every(Boolean)){wallModels.forEach(model=>g.add(model!));}
+  else{box(g,0,1.35,north+.3,53,2.7,.3,'#b0c5cd');box(g,0,2.7,north+.3,53,.14,.4,'#829ca8');
+   for(let x=-25;x<=25;x+=5){box(g,x,2,north+.51,3.7,.9,.035,'#668f9f');box(g,x,2,north+.57,.07,.9,.06,WHITE);box(g,x,1.5,north+.57,3.7,.08,.06,WHITE);}}
   for(const x of [-26,26])for(let z=north+1;z<17;z+=10){box(g,x,2,z,.36,4,.36,'#7f9bab');box(g,x,.4,z,.52,.8,.52,'#e4b246');}
   for(const sector of layout.sectors){const [x,z]=sector.center,[w,d]=sector.size;box(g,x,-.06,z,w,.08,d,sector.id==='producao'?'#bad0d2':sector.id==='estoque'?'#d7d4c3':sector.id==='logistica'?'#c2d0df':'#d2dce0');
    for(const zz of [z-d/2,z+d/2])box(g,x,.012,zz,w,.025,.09,sector.color);for(const xx of [x-w/2,x+w/2])box(g,xx,.012,z,.09,.025,d,sector.color);
@@ -184,15 +189,13 @@ export class FactoryWorld {
   }
   for(const rack of layout.palletRacks){
    const [x,z]=rack.point,height=RACK_LEVELS*1.5;
-   for(const xx of [x-.85,x+.85])for(const zz of [z-2.08,z+2.08]){
-    box(g,xx,height/2,zz,.13,height,.13,'#416d88');box(g,xx,.25,zz,.22,.5,.22,'#edb546');
+   const rackModules=Array.from({length:4},(_,i)=>buildEnvironmentProp('env:rack',{x,z:z-1.5+i}));
+   if(rackModules.every(Boolean)){rackModules.forEach(model=>g.add(model!));}
+   else{
+    for(const xx of [x-.85,x+.85])for(const zz of [z-2.08,z+2.08]){box(g,xx,height/2,zz,.13,height,.13,'#416d88');box(g,xx,.25,zz,.22,.5,.22,'#edb546');}
+    for(let level=1;level<RACK_LEVELS;level++){const y=level*1.5;box(g,x,y-.08,z,1.75,.1,4.1,'#94aab2');for(const xx of [x-.89,x+.89])box(g,xx,y-.02,z,.13,.2,4.3,'#dc963d');}
+    for(const xx of [x-.85,x+.85])box(g,xx,height-.1,z,.12,.12,4.25,'#416d88');
    }
-   for(let level=1;level<RACK_LEVELS;level++){
-    const y=level*1.5;
-    box(g,x,y-.08,z,1.75,.1,4.1,'#94aab2');
-    for(const xx of [x-.89,x+.89])box(g,xx,y-.02,z,.13,.2,4.3,'#dc963d');
-   }
-   for(const xx of [x-.85,x+.85])box(g,xx,height-.1,z,.12,.12,4.25,'#416d88');
    floorLabel(g,rack.id.replace('rack-','PP-'),x,z+2.65,1.6,'#54778a');
    const picker=new THREE.Mesh(new THREE.BoxGeometry(1.8,height,4.3),new THREE.MeshBasicMaterial({visible:false}));picker.position.set(x,height/2,z);picker.userData.sector='estoque';this.pickables.push(picker);this.scene.add(picker);
   }
@@ -211,10 +214,11 @@ export class FactoryWorld {
   box(g,-29.5,-.17,10,7,.12,23,'#819aa7');box(g,29.5,-.17,4.5,7,.12,31,'#819aa7');
   for(const d of Object.values(DOCKS)){
    const [x,z]=d.point;const side=d.number===1?-1:1;
-   box(g,x,.025,z,3.4,.06,5.2,'#aabfc9');box(g,x+side*.45,.25,z,1.3,.45,4.4,'#708b99');
-   box(g,x-side*.4,.075,z-2.6,3.5,.05,.16,d.color);box(g,x-side*.4,.075,z+2.6,3.5,.05,.16,d.color);
-   for(const zz of [z-2.2,z+2.2]){box(g,x,1.3,zz,.22,2.6,.22,NAVY);for(let i=0;i<5;i++)box(g,x+side*.12,.25+i*.45,zz,.04,.2,.23,d.color);}
-   for(let i=0;i<6;i++)box(g,x-side*.8+i*side*.5,.08,z, .24,.03,.14,d.color);
+   const dockModel=buildDockVisual(d);if(dockModel)g.add(dockModel);
+   else{box(g,x,.025,z,3.4,.06,5.2,'#aabfc9');box(g,x+side*.45,.25,z,1.3,.45,4.4,'#708b99');
+    box(g,x-side*.4,.075,z-2.6,3.5,.05,.16,d.color);box(g,x-side*.4,.075,z+2.6,3.5,.05,.16,d.color);
+    for(const zz of [z-2.2,z+2.2]){box(g,x,1.3,zz,.22,2.6,.22,NAVY);for(let i=0;i<5;i++)box(g,x+side*.12,.25+i*.45,zz,.04,.2,.23,d.color);}
+    for(let i=0;i<6;i++)box(g,x-side*.8+i*side*.5,.08,z, .24,.03,.14,d.color);}}
    floorLabel(g,`DOCA ${d.number}`,x-side*1.7,z,3.5,d.color);
    const picker=new THREE.Mesh(new THREE.BoxGeometry(5,.3,6),new THREE.MeshBasicMaterial({visible:false}));picker.position.set(x,.1,z);picker.userData.sector=d.sector;this.pickables.push(picker);this.scene.add(picker);
   }
@@ -336,7 +340,8 @@ export class FactoryWorld {
    }
    for(const m of this.machines){if(!s.paused&&this.frame?.runningIds.includes(m.id)&&s.equipment.some(eq=>eq.id===m.id&&isRunningNow(s,eq))){if(m.part&&m.base!==undefined)m.part.position.y=m.base+Math.sin((s.hour+this.elapsed)*18)*.12;if(m.rotor)m.rotor.rotation.y+=dt*8;}}
    if(!s.paused)for(const vehicle of this.routeVehicles)vehicle.group.position.copy(vehicle.start).lerp(vehicle.end,p);
-   for(const m of this.moving){const q=Math.max(0,Math.min(1,(p-m.delay)/.82));m.group.visible=p<.999;const [x,z]=m.flow.from,[xx,zz]=m.flow.to;const route=m.flow.waypoints?.map(([px,pz])=>new THREE.Vector3(px,.15,pz))??[new THREE.Vector3(x,.15,z),new THREE.Vector3(x,.15,7),new THREE.Vector3(xx,.15,7),new THREE.Vector3(xx,.15,zz)];const pos=along(route,q);m.group.position.copy(pos);}
+   for(const m of this.moving){const q=Math.max(0,Math.min(1,(p-m.delay)/.82));m.group.visible=p<.999;const [x,z]=m.flow.from,[xx,zz]=m.flow.to;const route=m.flow.waypoints?.map(([px,pz])=>new THREE.Vector3(px,.15,pz))??[new THREE.Vector3(x,.15,z),new THREE.Vector3(x,.15,7),new THREE.Vector3(xx,.15,7),new THREE.Vector3(xx,.15,zz)];const pos=along(route,q);m.group.position.copy(pos);const next=along(route,Math.min(1,q+.015));const heading=Math.atan2(next.x-pos.x,next.z-pos.z);this.forklifts.syncPosition('flow-'+this.moving.indexOf(m),pos.x,pos.z,heading,q,q*8);}
+   this.forklifts.retainOnly(new Set(this.moving.map((_,i)=>'flow-'+i)));
   }
   this.controls.update();this.layoutLabels();if(!document.hidden)this.renderer.render(this.scene,this.camera);
  };
@@ -368,7 +373,7 @@ export class FactoryWorld {
   }
  }
 
- dispose(){this.metrics.dispose();this.financial.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
+ dispose(){this.forklifts.clear();this.metrics.dispose();this.financial.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
 }
 function along(points:THREE.Vector3[],p:number){let total=0;const lengths=[];for(let i=1;i<points.length;i++){const len=points[i].distanceTo(points[i-1]);lengths.push(len);total+=len;}let dist=total*p;for(let i=0;i<lengths.length;i++){if(dist<=lengths[i]&&lengths[i]>0)return points[i].clone().lerp(points[i+1],dist/lengths[i]);dist-=lengths[i];}return points[points.length-1].clone();}
 
