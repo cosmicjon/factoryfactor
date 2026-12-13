@@ -88,6 +88,7 @@ function stockedPallet(g:THREE.Object3D,position:PalletPosition){
  box(group,0,.25,.67,1.15,.14,.06,EXPEDITION_ZONES[lot.zone].color);
 }
 function truck(g:THREE.Object3D,color:string){
+ const asset=getCachedModel('truck');if(asset){g.add(asset);return;}
  box(g,0,.58,0,1.7,.28,3.6,NAVY);box(g,0,1.36,-.6,1.9,1.4,2.5,color);box(g,0,1.12,1.35,1.8,1.35,1.2,'#eef4f5');
  box(g,0,1.43,1.97,1.48,.48,.03,'#507e94');box(g,0,.67,2,1.86,.16,.1,NAVY);
  for(const x of [-.95,.95])for(const z of [-1.1,1.18]){const tire=cylinder(g,x,.49,z,.38,.2,'#25343f');tire.rotation.z=Math.PI/2;}
@@ -132,7 +133,7 @@ export class FactoryWorld {
   this.buildFixed();mergeStatic(this.fixed);
   // Load optimized GLBs in the background. The current procedural scene remains
   // immediately available and is rebuilt only after assets have resolved.
-  void preloadModels().then(()=>{if(!this.disposed&&this.state&&this.frame)this.update(this.state,this.frame,this.labels);});
+  void preloadModels(['production-machine','worker','truck']).then(()=>{if(!this.disposed&&this.state&&this.frame)this.update(this.state,this.frame,this.labels);});
   this.renderer.domElement.addEventListener('pointerdown',this.pointerDown);this.renderer.domElement.addEventListener('pointerup',this.pointerUp);
   this.renderer.domElement.addEventListener('webglcontextlost',this.contextLost);
   this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.resize();this.animate(0);
