@@ -52,3 +52,15 @@
 .flow-picker [role=alert]{background:#fff2d6;color:#7c3d08}
 @media(max-width:600px){.flow-picker{left:12px;bottom:84px}.flow-picker p{max-height:84px}}
 @media(max-height:600px){.flow-picker{bottom:64px}.flow-picker p{max-height:60px}}
+
+#factory-metrics[hidden],#factory-plant[hidden]{display:none}
+.factory-header .header-actions{align-items:center}
+.summary-toggle{display:grid;place-items:center;width:40px;height:40px;border:1px solid #58717e88;border-radius:7px;color:#dbe7ed;background:#193947;cursor:pointer}
+.summary-toggle:hover,.summary-toggle[aria-expanded=false]{background:#30505c;color:#ffcc70}
+.summary-toggle:focus-visible{outline:2px solid #ffcc70;outline-offset:2px}
+@media(max-width:480px){
+ .factory-header .factory-menu-button span{display:none}
+ .factory-header .factory-menu-button{justify-content:center;width:40px;min-height:40px;padding:0}
+ .factory-header .game-date small{display:none}
+}
+@media(max-width:370px){.factory-header .brand>span:not(.brand-mark){display:none}}

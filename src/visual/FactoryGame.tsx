@@ -2,7 +2,7 @@ import {inspect} from './inspection';
 import { pieces } from './model';
 import { OvertimePanel } from '../components/stations/WorkforcePanels';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Factory, Boxes, Users, Truck, Wallet, ShoppingBag, LayoutDashboard, FlaskConical, Building2, Megaphone, Globe2, Leaf, Play, Pause, Plus, Minus, RotateCcw, RotateCw, Map, Tags, X, ChevronRight, ArrowUpRight, Bell, HelpCircle, Save, Lock, PackageCheck, CircleDot, Wrench, Clock3, BarChart3, Menu, Maximize2, Minimize2 } from 'lucide-react';
+import { ChevronsUp, ChevronsDown, Factory, Boxes, Users, Truck, Wallet, ShoppingBag, LayoutDashboard, FlaskConical, Building2, Megaphone, Globe2, Leaf, Play, Pause, Plus, Minus, RotateCcw, RotateCw, Map, Tags, X, ChevronRight, ArrowUpRight, Bell, HelpCircle, Save, Lock, PackageCheck, CircleDot, Wrench, Clock3, BarChart3, Menu, Maximize2, Minimize2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useGame } from '../game/context';
 import { dayOf, clockLabel, formatMoney, isUnlocked, finishedTotal, storageCapacity, storageUsed, averageMorale, plantCapacity } from '../game/selectors';
@@ -34,11 +34,20 @@ const NAV:{id:ViewId;label:string;icon:LucideIcon}[]=[
  {id:'pd',label:'Pesquisa',icon:FlaskConical},{id:'imoveis',label:'Imóveis',icon:Building2},{id:'marketing',label:'Marketing',icon:Megaphone},{id:'internacional',label:'Internacional',icon:Globe2},{id:'sustentabilidade',label:'Sustentabilidade',icon:Leaf},
 ];
 type Panel='station'|'inbox'|'guide'|'crew'|'flow'|'overtime'|null;
+const summaryKey='factoryfactor:summary-collapsed';
 export function FactoryGame({workspace,restart,frame,settings,onSettings,onMenu,onSkipTutorial}:{workspace:(onLocateUnit:(id:string)=>void)=>ReactNode;restart:ReactNode;frame:Frame;settings:GameSettings;onSettings:(settings:GameSettings)=>boolean;onMenu:()=>void;onSkipTutorial:()=>void}){
  const {state,dispatch,view,setView,lastSavedAt}=useGame();
  const [panel,setPanel]=useState<Panel>(null),[intro,setIntro]=useState(false);
  const [panelExpanded,setPanelExpanded]=useState(false);
  const labels=settings.labels;
+ const [collapsed,setCollapsed]=useState(()=>{
+   try{return localStorage.getItem(summaryKey)==='1';}catch{return false;}
+ });
+ const toggleSummary=()=>{
+   setCollapsed(!collapsed);
+   try{localStorage.setItem(summaryKey,collapsed?'0':'1');}catch{/* O controle continua disponível nesta sessão. */}
+ };
+ const summaryAction=collapsed?'Mostrar indicadores e controles da planta':'Ocultar indicadores e controles da planta';
  const [focus,setFocus]=useState('');
  const inspection=useMemo(()=>inspect(state,frame,focus),[state,frame,focus]);
  const notice=state.supplyNotices?.join(' ');
@@ -76,19 +85,24 @@ export function FactoryGame({workspace,restart,frame,settings,onSettings,onMenu,
    <button className="brand" onClick={()=>setPanel(null)} aria-label="Voltar à fábrica"><span className="brand-mark"><Factory size={25}/></span><span>FACTORY<span className="brand-light">FACTOR</span><small>GESTÃO INDUSTRIAL</small></span></button>
    <div className="header-location"><span className="location-dot"/><span>{state.properties.length>1?'Operação consolidada':'Galpão da família'}<small>{state.properties.length} {state.properties.length===1?'unidade':'unidades'} em operação</small></span></div>
    <div className="game-date"><span>DIA <b>{String(day).padStart(2,'0')}</b></span><div><strong>{clockLabel(state.hour)}</strong><small>{date.weekday} · {date.dayOfMonth} {date.monthShort} · Ano {date.year}</small></div></div>
-   <div className="header-actions"><button className="factory-menu-button" onClick={onMenu} title={state.persistenceEnabled?"Menu inicial · pausar e salvar":"Menu inicial · pausar tutorial nesta aba"} aria-label="Abrir menu inicial"><Menu size={18}/><span>Menu</span></button><button className="icon-button" onClick={()=>setPanel(panel==='inbox'?null:'inbox')} title="Caixa de entrada" aria-label="Caixa de entrada"><Bell size={20}/></button><button className="icon-button" onClick={()=>setPanel(panel==='guide'?null:'guide')} title="Ajuda e partida" aria-label="Ajuda e partida"><HelpCircle size={20}/></button></div>
+   <div className="header-actions">
+    <button type="button" className="summary-toggle" aria-label={summaryAction} title={summaryAction}
+      aria-controls="factory-metrics factory-plant" aria-expanded={!collapsed} onClick={toggleSummary}>
+      {collapsed?<ChevronsDown size={20}/>:<ChevronsUp size={20}/>}
+    </button>
+    <button className="factory-menu-button" onClick={onMenu} title={state.persistenceEnabled?"Menu inicial · pausar e salvar":"Menu inicial · pausar tutorial nesta aba"} aria-label="Abrir menu inicial"><Menu size={18}/><span>Menu</span></button><button className="icon-button" onClick={()=>setPanel(panel==='inbox'?null:'inbox')} title="Caixa de entrada" aria-label="Caixa de entrada"><Bell size={20}/></button><button className="icon-button" onClick={()=>setPanel(panel==='guide'?null:'guide')} title="Ajuda e partida" aria-label="Ajuda e partida"><HelpCircle size={20}/></button></div>
   </header>
   <div className="factory-body">
    <nav className="factory-nav" aria-label="Setores da fábrica">{NAV.map(({id,label,icon:Icon},i)=><button key={id} onClick={()=>select(id)} className={`${panel==='station'&&view===id?'active':''} ${!isUnlocked(state,id)?'locked':''} ${i===7?'nav-divider':''}`} title={isUnlocked(state,id)?label:`${label} · libera no roteiro`} aria-label={label} aria-current={panel==='station'&&view===id?'page':undefined}><Icon size={21}/><span>{label}</span>{!isUnlocked(state,id)&&<Lock size={9} className="nav-lock"/>}</button>)}</nav>
    <main className="factory-main">
-    <div className="metric-strip">
+    <div id="factory-metrics" className="metric-strip" hidden={collapsed}>
      <button aria-label="Abrir finanças e consultar o caixa" onClick={()=>select('financas')}><span className="metric-icon cash"><Wallet size={19}/></span><span><small>CAIXA DISPONÍVEL</small><strong className={state.cash<0?'negative':''}>{formatMoney(state.cash)}</strong></span></button>
      <button aria-label="Abrir produção e fluxo de materiais" onClick={()=>setPanel('flow')}><span className="metric-icon output"><Factory size={19}/></span><span><small>PRODUÇÃO HOJE</small><strong>{pieces(state.today.produced)} <em>un.</em></strong></span></button>
      <button aria-label="Abrir equipe na fábrica" onClick={()=>setPanel('crew')}><span className="metric-icon crew"><Users size={19}/></span><span><small>EQUIPE</small><strong>{state.employees.length} <em>{state.employees.length===1?'pessoa':'pessoas'}</em></strong></span></button>
      <button aria-label="Abrir estoque e ocupação" onClick={()=>select('estoque')}><span className="metric-icon storage"><Boxes size={19}/></span><span><small>OCUPAÇÃO</small><strong>{amount(used/capacity*100)}<em>%</em></strong></span><span className="mini-fill"><i style={{height:`${Math.min(100,used/capacity*100)}%`}}/></span></button>
     </div>
     {overtimePending&&panel!=='overtime'&&<button className="overtime-shortcut" onClick={()=>{setPanel('overtime');setPanelExpanded(true);}}><Clock3 size={17}/><span>RH solicita horas extras</span><strong>Decidir jornada <ChevronRight size={16}/></strong></button>}
-    <div className="plant-controls"><label className="auto-pause-setting"><input type="checkbox" checked={state.autoPauseImportant??true} onChange={e=>dispatch({type:'SET_AUTO_PAUSE',enabled:e.target.checked})}/>Pausar em alertas importantes</label>
+    <div id="factory-plant" className="plant-controls" hidden={collapsed}><label className="auto-pause-setting"><input type="checkbox" checked={state.autoPauseImportant??true} onChange={e=>dispatch({type:'SET_AUTO_PAUSE',enabled:e.target.checked})}/>Pausar em alertas importantes</label>
      <label><Building2 size={17}/><span>Planta em foco</span><select aria-label="Selecionar planta" value={focusedUnit} onChange={event=>locateUnit(event.target.value)}><option value="">Operação completa · {state.properties.length} {state.properties.length===1?'unidade':'unidades'}</option>{state.properties.map(unit=><option key={unit.id} value={unit.id}>{propertyModel(unit.propertyId).name}</option>)}</select></label>
      <span className="plant-facts">{unitModel&&unit?<>{regionModel(unitModel.region).name} · {TENURE_LABEL[unit.tenure]}<small>{area?.equipmentCount??0}/{unitModel.machineSlots} máquinas · {amount(unitModel.capacity)} pontos de armazenagem</small></>:<>{state.equipment.length}/{machineSlots(state)} vagas de máquina<small>{amount(capacity)} pontos de armazenagem compartilhada</small></>}</span>
      <button onClick={()=>select('imoveis')}><Building2 size={16}/>Gerenciar imóveis</button>
