@@ -18,9 +18,9 @@ export const SECTORS: {id: ViewId; name: string; subtitle: string; color: string
 export const ROLE_COLORS: Record<RoleId,string> = {operador:'#f0b83e',almoxarife:'#49bca6',manutencao:'#f08063',supervisor:'#7994dd',vendedor:'#e59bc0',pesquisador:'#e5eef5'};
 export const machinePoint = (index: number, state: GameState): Point => equipmentPoint(state, index);
 export const stockPoint = warehousePoint;
-export type Flow = {id: string; kind:'material'|'producao'|'venda'|'recebimento'|'entrega'|'expedicao_balcao'; label:string; itemId:string; qty:number; unit:string; from:Point; to:Point; color:string; cargo?:CargoStyle; dock?:1|2|3; stage?:'aguardando'|'saida'; waypoints?:Point[]; lotId?:string; source?:FinishedLot['source']; orderId?:string; createdHour?:number};
+export type Flow = {contractId?:string;id: string; kind:'reserva'|'material'|'producao'|'venda'|'recebimento'|'entrega'|'expedicao_balcao'; label:string; itemId:string; qty:number; unit:string; from:Point; to:Point; color:string; cargo?:CargoStyle; dock?:1|2|3; stage?:'aguardando'|'saida'; waypoints?:Point[]; lotId?:string; source?:FinishedLot['source']; orderId?:string; createdHour?:number};
 export interface PendingSale {productId:string;label:string;qty:number;soldAtHour:number;lotId?:string;source?:FinishedLot['source'];orderId?:string;createdHour?:number}
-export interface Frame { pendingSales:PendingSale[]; dispatchOpen:boolean; hour:number; produced:number; sold:number; flows:Flow[]; runningIds:string[]; reconciled:boolean }
+export interface Frame { focus?:{id:string;point:Point}; pendingSales:PendingSale[]; dispatchOpen:boolean; hour:number; produced:number; sold:number; flows:Flow[]; runningIds:string[]; reconciled:boolean }
 export const emptyFrame = (hour:number):Frame => ({hour,pendingSales:[],dispatchOpen:isDayShift(hour),produced:0,sold:0,flows:[],runningIds:[],reconciled:true});
 const positive=(x:number)=>Math.max(0,x);
 /** Read-only reconciliation of the engine's completed hour. No simulated output,
@@ -31,7 +31,7 @@ export function observeHour(before:GameState, after:GameState):Frame {
   const f=emptyFrame(after.hour);
   if(after.hour!==before.hour+1) return f;
   f.produced=positive(after.totalProduced-before.totalProduced);
-  f.runningIds=after.equipment.filter(eq=>eq.hoursRun>(before.equipment.find(e=>e.id===eq.id)?.hoursRun??eq.hoursRun)).map(eq=>eq.id);
+  f.runningIds=after.workingEquipment??after.equipment.filter(eq=>eq.hoursRun>(before.equipment.find(e=>e.id===eq.id)?.hoursRun??eq.hoursRun)).map(eq=>eq.id);
   const knownLedger=new Set(before.ledger.map(l=>l.id));
   const ledger=after.ledger.filter(l=>!knownLedger.has(l.id));
   const knownShipments=new Map(before.shipments.map(s=>[s.id,s]));
@@ -63,16 +63,16 @@ export function observeHour(before:GameState, after:GameState):Frame {
         portions.forEach((lot,i)=>f.flows.push({id:`${after.hour}:s:${p.id}:${i}`,kind:'venda',label:p.name,itemId:p.id,qty:lot.qty,lotId:lot.id,source:lot.source,orderId:lot.orderId,createdHour:lot.createdHour,unit:'un.',from:FINISHED_ZONES.balcao,to:DOCKS[3].street,color:'#d39754',cargo:'balcao',dock:3,waypoints:dockExitPath(3,FINISHED_ZONES.balcao)}));
       }
     }
-    for(const [id,qty] of used) if(qty>1e-6) f.flows.push({id:`${after.hour}:m:${id}`,kind:'material',label:itemModel(id).name,itemId:id,qty,unit:itemModel(id).unit,from:[-17,3],to:[0,4],color:'#e8aa42'});
+    for(const [id,qty] of used) if(qty>1e-6) f.flows.push({id:`${after.hour}:m:${id}`,kind:'material',label:itemModel(id).name,itemId:id,qty,unit:itemModel(id).unit,from:stockPoint(after.stock.findIndex(l=>l.itemId===id)),to:[0,4],color:'#e8aa42'});
   }
   for(const s of after.shipments) {
     if(s.kind==='recebimento'&&s.status==='concluido'&&knownShipments.get(s.id)?.status==='em_transito') {
-      f.flows.push({id:`${after.hour}:r:${s.id}`,kind:'recebimento',label:itemModel(s.itemId).name,itemId:s.itemId,qty:s.qty,unit:itemModel(s.itemId).unit,from:DOCKS[1].point,to:[-17,3],color:'#e8aa42',cargo:'insumo',dock:1,waypoints:[DOCKS[1].point,DOCKS[1].staging,[-17,3]]});
+      f.flows.push({id:`${after.hour}:r:${s.id}`,kind:'recebimento',label:itemModel(s.itemId).name,itemId:s.itemId,qty:s.qty,unit:itemModel(s.itemId).unit,from:DOCKS[1].point,to:stockPoint(after.stock.findIndex(l=>l.itemId===s.itemId)),color:'#e8aa42',cargo:'insumo',dock:1,waypoints:[DOCKS[1].point,DOCKS[1].staging,stockPoint(after.stock.findIndex(l=>l.itemId===s.itemId))]});
     }
   }
   for(const s of outbound){
     const portions=s.lots?.length?s.lots:[{id:undefined,qty:s.qty}];
-    portions.forEach((lot,i)=>f.flows.push({id:`${after.hour}:e:${s.id}:${i}`,kind:'entrega',label:s.description,itemId:s.itemId,qty:lot.qty,lotId:lot.id,unit:'un.',from:FINISHED_ZONES.contrato,to:DOCKS[2].street,color:'#548ddd',cargo:'contrato',dock:2,waypoints:dockExitPath(2,FINISHED_ZONES.contrato)}));
+    portions.forEach((lot,i)=>f.flows.push({id:`${after.hour}:e:${s.id}:${i}`,kind:'entrega',contractId:s.contractId??undefined,label:s.description,itemId:s.itemId,qty:lot.qty,lotId:lot.id,unit:'un.',from:FINISHED_ZONES.contrato,to:DOCKS[2].street,color:'#548ddd',cargo:'contrato',dock:2,waypoints:dockExitPath(2,FINISHED_ZONES.contrato)}));
   }
   return f;
 }
@@ -113,6 +113,7 @@ export function productionStatus(s:GameState,frame:Frame):string {
  if(s.paused)return 'Relógio pausado';
  if(!s.equipment.some(e=>isRunningNow(s,e)))return isDayShift(s.hour)?'Linha parada':'Fora do turno';
  if(s.equipment.every(e=>equipmentReport(s,e).blocker))return 'Sem operador disponível';
+ if(s.blockedInputs?.length&&!s.workingEquipment?.length)return 'Sem material · '+s.blockedInputs[0];
  if(frame.produced<=1e-6)return 'Ligada · sem saída nesta hora';
  return 'Produzindo';
 }

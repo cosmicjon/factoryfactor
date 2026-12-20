@@ -4,16 +4,16 @@ import type { Frame } from './model';
 import { FactoryWorld, type WorldCommand } from './world';
 import type { ChartId } from './metrics-model';
 
-export function FactoryScene({state,frame,labels,onSelect,onChart,command}:{state:GameState;frame:Frame;labels:boolean;onSelect:(id:ViewId)=>void;onChart:(id:ChartId)=>void;command:{id:number;type:WorldCommand}}){
+export function FactoryScene({state,frame,labels,onInspect,onSelect,onChart,command}:{state:GameState;frame:Frame;labels:boolean;onInspect?:(id:string)=>void;onSelect:(id:ViewId)=>void;onChart:(id:ChartId)=>void;command:{id:number;type:WorldCommand}}){
  const host=useRef<HTMLDivElement>(null);
  const world=useRef<FactoryWorld|null>(null);
- const latest=useRef({state,frame,labels,onSelect,onChart});latest.current={state,frame,labels,onSelect,onChart};
+ const latest=useRef({state,frame,labels,onInspect,onSelect,onChart});latest.current={state,frame,labels,onInspect,onSelect,onChart};
  const [mode,setMode]=useState('3D');
  const [error,setError]=useState(false);
  useEffect(()=>{
   if(!host.current)return;
   let instance:FactoryWorld;
-  try{instance=new FactoryWorld(host.current,id=>latest.current.onSelect(id),id=>latest.current.onChart(id));world.current=instance;instance.update(latest.current.state,latest.current.frame,latest.current.labels);setMode(instance.mode);}
+  try{instance=new FactoryWorld(host.current,id=>latest.current.onSelect(id),id=>latest.current.onChart(id),id=>latest.current.onInspect?.(id));world.current=instance;instance.update(latest.current.state,latest.current.frame,latest.current.labels);setMode(instance.mode);}
   catch(e){console.error('Falha ao inicializar a vista da fábrica',e);setError(true);return;}
   return ()=>{instance.dispose();world.current=null;};
  },[]);

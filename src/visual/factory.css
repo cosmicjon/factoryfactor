@@ -40,3 +40,15 @@
 .metric-strip>button{border-right-color:#d9e0d9}
 .metric-strip>button:hover{background:#e9eee8}
 .factory-footer{background:#f2f5ef;border-top-color:#c9d4ce}
+.supply-plan{padding:12px 14px;border-radius:12px;background:#edf5f6;color:#204455;font-size:14px;margin:12px 0}
+.supply-plan div{padding:7px 0;border-top:1px solid #ccdddf}
+.supply-plan p{color:#99420b;font-weight:600}
+.flow-picker{position:absolute;left:20px;bottom:92px;width:min(305px,calc(100% - 80px));display:flex;flex-wrap:wrap;gap:4px;color:#244345;pointer-events:none}
+.flow-picker>*{pointer-events:auto;border:1px solid #c4d5d2;background:#fbfcf8f5;box-shadow:0 3px 14px #28414318;border-radius:9px;font-size:14px}
+.flow-picker select{max-width:calc(100% - 46px);padding:7px 10px;min-height:38px;color:#20524f;font-weight:600}
+.flow-picker button{display:grid;place-items:center;width:38px}
+.flow-picker p{width:100%;padding:8px 11px;max-height:110px;overflow:auto;line-height:1.4}
+.flow-picker span{display:block;color:#36665f}
+.flow-picker [role=alert]{background:#fff2d6;color:#7c3d08}
+@media(max-width:600px){.flow-picker{left:12px;bottom:84px}.flow-picker p{max-height:84px}}
+@media(max-height:600px){.flow-picker{bottom:64px}.flow-picker p{max-height:60px}}

@@ -1,4 +1,4 @@
-import type { GameState } from './types';
+import type { Contract, GameState } from './types';
 import { openOrders } from './workforce';
 
 export interface FinishedLot {
@@ -49,23 +49,55 @@ export function finishedLots(state: GameState): FinishedLot[] {
 }
 export function syncFinishedLots(state: GameState): void { state.finishedLots=finishedLots(state); }
 
+export function inTransit(s:GameState,id:string){
+  return s.shipments.filter(sh=>sh.kind==='entrega'&&sh.contractId===id&&sh.status==='em_transito');
+}
+export function needsDispatch(s:GameState,c:Contract){
+  return c.status==='ativo'&&c.deliveriesDone+inTransit(s,c.id).length<c.deliveriesTotal;
+}
+export function contractStage(s:GameState,c:Contract){
+  if(c.status==='concluido')return 'Entregue';
+  if(c.status!=='ativo')return 'Rompido';
+  if(!needsDispatch(s,c))return 'Em trânsito';
+  const held=contractStock(s,c.productId,c.id);
+  return held>=c.unitsPerDelivery?'Na doca':held?'Reservado':'Em produção';
+}
+// v2 credited dispatches immediately. Reverse only outstanding credits once.
+export function migrateDispatches(s:GameState){
+  for(const sh of s.shipments){
+    if(sh.kind!=='entrega'||sh.status!=='em_transito'||sh.pendingReceipt)continue;
+    const c=s.contracts.find(c=>c.id===sh.contractId);
+    sh.pendingReceipt=true;
+    if(!c||!c.deliveriesDone)continue;
+    c.deliveriesDone--;
+    s.deliveryRecord.onTime=Math.max(0,s.deliveryRecord.onTime-1);
+    if(c.status!=='concluido')continue;
+    c.status='ativo';
+    s.contractsCompleted=Math.max(0,s.contractsCompleted-1);
+    const rel=s.clientRelations?.find(r=>r.clientId===c.clientId);
+    if(rel)rel.contractsDone=Math.max(0,rel.contractsDone-1);
+    s.reputation=Math.max(0,s.reputation-1.2);
+  }
+  return s;
+}
+
 /** Partition each lot once, by deadline and client, then send the remainder to
  * counter stock. Neither reservations nor sold waiting goods create inventory. */
 export function allocateFinishedLots(state: GameState): LotPortion[] {
   const today=Math.floor(state.hour/24)+1;
   const lots=finishedLots(state), portions:LotPortion[]=[];
-  const contracts=state.contracts.filter(c=>c.status==='ativo').sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id));
+  const contracts=state.contracts.filter(c=>needsDispatch(state,c)).sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id));
   const need=new Map(contracts.map(c=>[c.id,Math.ceil(c.unitsPerDelivery)]));
   for(const lot of lots){
     let remaining=lot.qty;
     for(const c of contracts){
-      if(c.productId!==lot.productId||c.nextDueDay-today>2)continue;
+      if(c.productId!==lot.productId||(c.nextDueDay-today>2&&c.kind!=='exclusivo'))continue;
       const qty=Math.min(remaining,need.get(c.id)??0);
       if(qty>0){portions.push({...lot,qty,destination:'contrato',contractId:c.id});remaining-=qty;need.set(c.id,(need.get(c.id)??0)-qty);}
     }
     if(remaining>0){
       const exclusive=contracts.find(c=>c.productId===lot.productId&&c.kind==='exclusivo');
-      portions.push({...lot,qty:remaining,destination:exclusive?'contrato':'balcao',contractId:exclusive?.id});
+      portions.push({...lot,qty:remaining,destination:exclusive?'contrato':'balcao'});
     }
   }
   const merged=new Map<string,LotPortion>();
@@ -76,7 +108,7 @@ export function counterStock(state:GameState,productId:string):number {
   return allocateFinishedLots(state).filter(l=>l.productId===productId&&l.destination==='balcao').reduce((n,l)=>n+l.qty,0);
 }
 export function contractStock(state:GameState,productId:string,contractId:string):number {
-  return allocateFinishedLots(state).filter(l=>l.productId===productId&&(l.destination==='balcao'||l.contractId===contractId)).reduce((n,l)=>n+l.qty,0);
+  return allocateFinishedLots(state).filter(l=>l.productId===productId&&l.contractId===contractId).reduce((n,l)=>n+l.qty,0);
 }
 
 /** One automatic batch per product/day, or one batch per manufacturing order.
@@ -108,12 +140,12 @@ export function receiveFinished(state:GameState,productId:string,qty:number,qual
 export function withdrawFinished(state:GameState,productId:string,qty:number,destination:'balcao'|'contrato',contractId?:string):LotPortion[] {
   if(!Number.isInteger(qty)||qty<=0)return [];
   syncFinishedLots(state);
-  const available=allocateFinishedLots(state).filter(l=>l.productId===productId&&(destination==='balcao'?l.destination==='balcao':l.destination==='balcao'||l.contractId===contractId));
+  const available=allocateFinishedLots(state).filter(l=>l.productId===productId&&(destination==='balcao'?l.destination==='balcao':!!contractId&&l.contractId===contractId));
   if(available.reduce((n,l)=>n+l.qty,0)<qty)return [];
   let remaining=qty;const taken:LotPortion[]=[];
   for(const lot of available){
     const n=Math.min(remaining,lot.qty);if(n<=0)continue;
-    taken.push({...lot,qty:n,destination,contractId});
+    taken.push({...lot,qty:n,destination,...(contractId?{contractId}:{})});
     state.finishedLots!.find(l=>l.id===lot.id)!.qty-=n;
     remaining-=n;if(!remaining)break;
   }

@@ -15,8 +15,8 @@ let failNextWrite: string | null = null, writes = 0;
 const timers = new Map<number, { callback: () => void; ms: number }>();
 let timerId = 0;
 class TestWindow extends EventTarget {
-  setInterval(callback: () => void, ms: number) { const id = ++timerId; timers.set(id, { callback, ms }); return id; }
-  clearInterval(id: number) { timers.delete(id); }
+  setTimeout(callback: () => void, ms: number) { const id = ++timerId; timers.set(id, { callback, ms }); return id; }
+  clearTimeout(id: number) { timers.delete(id); }
 }
 class TestDocument extends EventTarget {
   hidden = false;
@@ -116,7 +116,7 @@ async function run() {
 
   // Continue an actual persisted night queue. The frame hook stays alive while
   // game UI is unmounted in menu/settings/exit, so its lots cannot vanish.
-  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, paused: false, finishedGoods: { 'sup-100': 80 } };
+  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, paused: false, spotDemandRemainders:{'sup-100':0.99}, finishedGoods: { 'sup-100': 80 } };
   const queue = [{ productId: 'sup-100', label: 'SUP-100', qty: 7.125, soldAtHour: 19 }];
   assert.equal(saveSession(night, queue), 'saved');
   await mount();
@@ -125,7 +125,7 @@ async function run() {
   assert.deepEqual(frame().pendingSales, queue);
   await tickOnce();
   const nightState = state(), nightFrame = frame();
-  assert.ok(nightFrame.pendingSales[0].qty > queue[0].qty);
+  assert.ok(nightFrame.pendingSales.reduce((sum,l)=>sum+l.qty,0) > queue[0].qty);
   await menu();
   assert.deepEqual(restoreFrame(readSession()!).pendingSales, nightFrame.pendingSales);
   await click(button('Continue'));

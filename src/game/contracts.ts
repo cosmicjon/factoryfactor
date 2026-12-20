@@ -1,3 +1,4 @@
+import {inTransit,needsDispatch} from './finished-goods';
 // Contratos: catálogo de tipos, geração das propostas e a conta da negociação.
 //
 // Regra de desenho: cada tipo muda uma REGRA do jogo, não só os números.
@@ -448,13 +449,13 @@ export function proposalFit(state:GameState,contract:Contract):ProposalFit {
   const exclusivityConflict=active.some(c=>c.productId===contract.productId&&(c.kind==='exclusivo'||contract.kind==='exclusivo'));
   const needPerDay=contract.unitsPerDelivery/Math.max(1,contract.intervalDays);
   const availablePerDay=contractDailyCapacity(state)*clamp(state.strategy.contractShare,0,1)/load;
-  const committedPerDay=active.reduce((n,c)=>n+c.unitsPerDelivery*(state.products.find(p=>p.id===c.productId)?.machineLoad??1)/Math.max(1,c.intervalDays),0)/load;
+  const committedPerDay=active.filter(c=>needsDispatch(state,c)).reduce((n,c)=>n+c.unitsPerDelivery*(state.products.find(p=>p.id===c.productId)?.machineLoad??1)/Math.max(1,c.intervalDays),0)/load;
   const firstDueDay=contract.status==='ativo'?contract.nextDueDay:today+Math.max(1,contract.intervalDays);
   const candidate={...contract,nextDueDay:firstDueDay};
   const deadlineEnd=firstDueDay+Math.max(0,(contract.deliveriesTotal??1)-(contract.deliveriesDone??0)-1)*Math.max(1,contract.intervalDays);
   const deliveries:{day:number;id:string;productId:string;qty:number}[]=[];
   for(const c of [...active,candidate]){
-    const count=Math.max(0,(c.deliveriesTotal??1)-(c.deliveriesDone??0));
+    const count=Math.max(0,(c.deliveriesTotal??1)-(c.deliveriesDone??0)-inTransit(state,c.id).length);
     for(let i=0;i<count;i++){
       const day=Math.max(today,c.nextDueDay)+i*Math.max(1,c.intervalDays);
       if(day>deadlineEnd)break;
@@ -522,6 +523,6 @@ export function evaluateNegotiatedContract(state:GameState,contract:Contract,ter
 /** Produtos travados no balcão por um contrato de exclusividade ativo. */
 export function exclusiveProductIds(state: GameState): string[] {
   return state.contracts
-    .filter((c) => c.status === 'ativo' && contractKind(c.kind).blocksCounterSales)
+    .filter((c) => needsDispatch(state,c) && contractKind(c.kind).blocksCounterSales)
     .map((c) => c.productId);
 }

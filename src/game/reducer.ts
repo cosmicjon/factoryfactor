@@ -1,3 +1,4 @@
+import {checkSupply} from './engine';
 // Todas as decisões do jogador passam por aqui. Cada handler valida caixa,
 // pré-requisitos e capacidade antes de alterar o estado; ações inválidas
 // devolvem o estado com um evento explicando o motivo.
@@ -164,7 +165,7 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'CREATE_MANUFACTURING_ORDER': case 'CANCEL_MANUFACTURING_ORDER': case 'SET_MANUFACTURING_MODE': case 'DECIDE_OVERTIME': case 'CHANGE_ROLE': case 'PROMOTE_EMPLOYEE':
       pushEvent(state,applyWorkforce(state,action),'info');return true;
     case 'TOGGLE_PAUSE':
-      state.skipUntilHour=undefined;
+      delete state.skipUntilHour;
       state.paused = !state.paused;
       return true;
 
@@ -750,6 +751,7 @@ export function reducer(state: GameState, action: GameAction): GameState {
   }
 
   const ok = apply(draft, action);
+  if (ok) checkSupply(draft);
   if (ok && !draft.tutorialCompleted) advanceTutorial(draft, action.type);
   // Mesmo em falha o draft volta: `apply` registrou o evento explicando o motivo.
   return draft;

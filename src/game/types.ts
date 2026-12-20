@@ -345,6 +345,7 @@ export interface Receivable {
 export type ShipmentKind = 'entrega' | 'recebimento';
 
 export interface Shipment {
+  pendingReceipt?: boolean;
   lots?: import('./finished-goods').LotPortion[];
   id: string;
   kind: ShipmentKind;
@@ -792,6 +793,12 @@ export interface GameEvent {
 // ---------------------------------------------------------------- Estado
 
 export interface GameState {
+  supplyAlerts?: string[];
+  supplyNotices?: string[];
+  machineProducts?: Record<string,string[]>;
+  shortageHours?: number;
+  blockedInputs?: string[];
+  workingEquipment?: string[];
   lastProducedLots?: {hour:number;lots:import('./finished-goods').FinishedLot[]};
   finishedLots?: import('./finished-goods').FinishedLot[];
   lastCounterLots?: {hour:number;lots:import('./finished-goods').LotPortion[]};

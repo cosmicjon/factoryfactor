@@ -1,4 +1,4 @@
-import { contractStock } from '../../game/finished-goods';
+import {contractStage,needsDispatch,inTransit,counterStock, contractStock } from '../../game/finished-goods';
 import { ExpeditionInventory } from '../ui/ExpeditionInventory';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useEffect, useRef, useState } from 'react';
@@ -38,12 +38,6 @@ import { Badge, Bar, Button, Card, Empty, PageTitle, Row, Slider, Stat } from '.
 
 const VEHICLE_PRICE = 38000;
 
-const CONTRACT_LABEL: Record<string, string> = {
-  aberto: 'proposta',
-  ativo: 'em andamento',
-  concluido: 'concluído',
-  rompido: 'rompido',
-};
 
 const KIND_TONE: Record<ContractKind, 'sky' | 'emerald' | 'violet' | 'amber'> = {
   avulso: 'sky',
@@ -65,7 +59,7 @@ function ContractCard({ contract }: { contract: Contract }) {
   const model = contractKind(contract.kind);
   const total = contract.unitsPerDelivery * contract.pricePerUnit * contract.deliveriesTotal;
   const stockUnits = contractStock(state,contract.productId,contract.id);
-  const ready = stockUnits >= contract.unitsPerDelivery;
+  const transit=inTransit(state,contract.id);
 
   return (
     <div className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
@@ -88,7 +82,7 @@ function ContractCard({ contract }: { contract: Contract }) {
                   : 'slate'
             }
           >
-            {CONTRACT_LABEL[contract.status] ?? contract.status}
+            {contractStage(state,contract)}
           </Badge>
         </span>
       </div>
@@ -117,11 +111,8 @@ function ContractCard({ contract }: { contract: Contract }) {
         />
         {contract.status === 'ativo' && (
           <>
-            <p className={`text-xs ${ready ? 'text-emerald-400' : 'text-amber-400'}`}>
-              Próxima entrega no dia {contract.nextDueDay} — você tem {formatInt(stockUnits)} das{' '}
-              {formatInt(contract.unitsPerDelivery)} peças prontas.
-              {!ready && ' Se faltar peça na data, entra multa.'}
-            </p>
+            {needsDispatch(state,contract)&&<p>Dia {contract.nextDueDay} · {stockUnits} de {Math.ceil(contract.unitsPerDelivery)} reservadas · {counterStock(state,contract.productId)} livres no balcão</p>}
+            {transit.map(t=><p key={t.id}>Em trânsito · {t.qty} peças · chegada D{dayOf(t.arrivesAtHour)} às {t.arrivesAtHour%24}h</p>)}
             {contract.lateDays > 0 && (
               <p className="rounded-md bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
                 {contract.lateDays} dia(s) de atraso acumulado. Ao chegar a {model.lateTolerance},{' '}
@@ -522,6 +513,7 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
   const open = state.contracts.filter((c) => c.status === 'aberto');
   const activeContracts = state.contracts.filter((c) => c.status === 'ativo')
     .sort((a, b) => a.nextDueDay - b.nextDueDay);
+  const nextDispatch=activeContracts.find(c=>needsDispatch(state,c));
   const engaged = state.contracts.filter((c) => c.status !== 'aberto' && c.status !== 'ativo');
   const inTransit = state.shipments.filter((s) => s.status === 'em_transito');
   const recent = state.shipments.filter((s) => s.status === 'concluido').slice(-8).reverse();
@@ -560,7 +552,7 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
           sub={state.vehicles.length > 0 ? 'sem cobrança por peça' : 'transportadora contratada'}
           tone={state.vehicles.length > 0 ? 'good' : 'warn'}
         />
-      </div>{activeContracts[0]&&<p className="panel-summary-note">Próxima entrega: dia {activeContracts[0].nextDueDay}. Há {activeContracts.length} {activeContracts.length===1?'contrato em andamento':'contratos em andamento'}.</p>}<PanelActions actions={[{tab:'Em trânsito',label:`Acompanhar ${inTransit.length} ${inTransit.length===1?'carga':'cargas'}`}]} /></>},
+      </div>{activeContracts[0]&&<p className="panel-summary-note">{nextDispatch?`Próximo despacho no dia ${nextDispatch.nextDueDay}.`:"Todas as cargas estão em trânsito."} Há {activeContracts.length} {activeContracts.length===1?'contrato em andamento':'contratos em andamento'}.</p>}<PanelActions actions={[{tab:'Em trânsito',label:`Acompanhar ${inTransit.length} ${inTransit.length===1?'carga':'cargas'}`}]} /></>},
 {label:"Contratos",content:<>{canContract && (
         <>
           <Card

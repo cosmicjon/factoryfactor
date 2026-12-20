@@ -1,3 +1,4 @@
+import {counterStock,withdrawFinished} from '../finished-goods';
 // Ações de mercado aplicadas ao estado do jogo.
 //
 // MODELO DE RESERVA — a assimetria é proposital:
@@ -105,7 +106,7 @@ export function canReserve(
 /** Quanto o jogador tem disponível para vender de um símbolo. */
 export function sellableQty(state: GameState, symbol: MarketSymbol): number {
   const { kind, id } = parseSymbol(symbol);
-  if (kind === 'bem') return state.finishedGoods[id] ?? 0;
+  if (kind === 'bem') return counterStock(state,id);
   return state.stock.find((s) => s.itemId === id)?.qty ?? 0;
 }
 
@@ -242,7 +243,7 @@ export function applyMarketAction(state: GameState, action: MarketAction): boole
         let quality: number | null = null;
         if (kind === 'bem') {
           quality = state.finishedQuality;
-          state.finishedGoods[id] = available - qty;
+          if(!withdrawFinished(state,id,qty,'balcao').length)return false;
         } else {
           const line = state.stock.find((s) => s.itemId === id);
           if (line) line.qty = Math.max(0, line.qty - qty);

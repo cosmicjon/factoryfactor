@@ -18,7 +18,7 @@ import { GameContext, type GameContextValue } from './context';
 
 function bootstrap(initialState?: GameState): GameState {
   // Um save só existe se o onboarding foi concluído — ver persistence.ts.
-  return { ...(initialState ?? loadGame() ?? createInitialState()), skipUntilHour: undefined };
+  const state = { ...(initialState ?? loadGame() ?? createInitialState()) }; delete state.skipUntilHour; return state;
 }
 
 export function GameProvider({ children, initialState, suspended = false }: { children: ReactNode; initialState?: GameState; suspended?: boolean }) {

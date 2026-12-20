@@ -1,3 +1,4 @@
+import {forecast,atHour} from '../../game/engine';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { PalletRackExpansion } from '../ui/PalletRackExpansion';
 import { useState } from 'react';
@@ -140,6 +141,7 @@ export function InventoryStation() {
   const { state, dispatch } = useGame();
   const used = storageUsed(state);
   const total = storageCapacity(state);
+  const plan=forecast(state);
   const hasKeeper = roleCount(state, 'almoxarife') > 0;
 
   const incoming = state.shipments.filter(
@@ -151,7 +153,13 @@ export function InventoryStation() {
         title="📦 Estoque"
         subtitle="Tudo o que entra no galpão. Cada item ocupa espaço, demora a chegar e pode ser reposto sozinho quando estiver acabando."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Materiais", "label": "Comprar e repor materiais"}, {"tab": "Entregas", "label": "Ver entregas"}]}/><label className="cash-reserve-setting"><span>Reserva para reposição (R$)</span><input aria-label="Reserva mínima de caixa para reposição automática" type="number" min="0" step="100" value={state.autoReorderCashFloor??5000} onChange={e=>dispatch({type:'SET_CASH_RESERVE',value:Number(e.target.value)})}/><small>Compras automáticas preservam este saldo. Compras manuais seguem sua decisão.</small></label><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Materiais", "label": "Comprar e repor materiais"}, {"tab": "Entregas", "label": "Ver entregas"}]}/><section className="supply-plan">
+  <strong>Consumo previsto · próximas 24 h</strong>
+  {ITEM_MODELS.filter(m=>plan.usage[m.itemId]||plan.incoming.some(s=>s.itemId===m.itemId)||stockLine(state,m.itemId)).map(m=>
+    <div key={m.itemId}><b>{m.name}</b> · {(stockLine(state,m.itemId)?.qty??0).toLocaleString('pt-BR')} {m.unit} no estoque
+    <br/>Previsão de uso {(plan.usage[m.itemId]??0).toLocaleString('pt-BR')} {m.unit} · {plan.incoming.filter(s=>s.itemId===m.itemId).map(s=>`+${s.qty} em ${atHour(s.arrivesAtHour)}`).join(' · ')||'Sem compra em trânsito'}
+    {plan.risks.filter(r=>r.itemId===m.itemId).map(r=><p key={r.product}>Risco de parada · {r.product} em {atHour(r.hour)}</p>)}</div>)}
+</section><label className="cash-reserve-setting"><span>Reserva para reposição (R$)</span><input aria-label="Reserva mínima de caixa para reposição automática" type="number" min="0" step="100" value={state.autoReorderCashFloor??5000} onChange={e=>dispatch({type:'SET_CASH_RESERVE',value:Number(e.target.value)})}/><small>Compras automáticas preservam este saldo. Compras manuais seguem sua decisão.</small></label><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Espaço usado"
           value={`${((used / total) * 100).toFixed(0)}%`}

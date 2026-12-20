@@ -1,3 +1,4 @@
+import {needsDispatch,contractStock} from '../../game/finished-goods';
 import { dateLabel, shortDate } from '../../game/calendar';
 import { equipmentModel } from '../../game/content';
 import { monthlyDebtService, totalDebt, valuation } from '../../game/finance';
@@ -71,8 +72,8 @@ export function DashboardPanel() {
   // `at` guarda a hora absoluta para ordenar cronologicamente, e nao por texto.
   const upcoming: { at: number; when: string; what: string; tone: 'sky' | 'amber' | 'emerald' | 'rose' }[] = [];
 
-  for (const contract of state.contracts.filter((c) => c.status === 'ativo')) {
-    const stock = state.finishedGoods[contract.productId] ?? 0;
+  for (const contract of state.contracts.filter(c=>needsDispatch(state,c))) {
+    const stock = contractStock(state,contract.productId,contract.id);
     upcoming.push({
       at: (contract.nextDueDay - 1) * 24,
       when: shortDate(contract.nextDueDay),
