@@ -793,6 +793,8 @@ export interface GameEvent {
 // ---------------------------------------------------------------- Estado
 
 export interface GameState {
+  movement?: import('./movement').Movement;
+  movementLeads?: Partial<Record<import('./movement').Job,string>>;
   supplyAlerts?: string[];
   supplyNotices?: string[];
   machineProducts?: Record<string,string[]>;

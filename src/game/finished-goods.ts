@@ -1,3 +1,4 @@
+import {staged} from './movement';
 import type { Contract, GameState } from './types';
 import { openOrders } from './workforce';
 
@@ -60,7 +61,7 @@ export function contractStage(s:GameState,c:Contract){
   if(c.status!=='ativo')return 'Rompido';
   if(!needsDispatch(s,c))return 'Em trânsito';
   const held=contractStock(s,c.productId,c.id);
-  return held>=c.unitsPerDelivery?'Na doca':held?'Reservado':'Em produção';
+  return held>=c.unitsPerDelivery&&staged(s,c.id)?'Na doca':held?'Reservado':'Em produção';
 }
 // v2 credited dispatches immediately. Reverse only outstanding credits once.
 export function migrateDispatches(s:GameState){

@@ -498,7 +498,7 @@ function ShipmentRow({ shipment }: { shipment: Shipment }) {
       hint={shipment.kind === 'entrega' ? 'saindo para o cliente' : 'material chegando'}
       value={
         shipment.status === 'em_transito'
-          ? `chega dia ${dayOf(shipment.arrivesAtHour)} ${clockLabel(shipment.arrivesAtHour)} (${remaining}h)`
+          ? remaining<=0?'Doca 1 · aguarda descarga':`chega dia ${dayOf(shipment.arrivesAtHour)} ${clockLabel(shipment.arrivesAtHour)} (${remaining}h)`
           : `concluído · ${formatMoney(shipment.value)}`
       }
     />

@@ -1,3 +1,4 @@
+import {worker} from './crew';
 import assert from 'node:assert/strict';
 import {createInitialState} from '../src/game/initialState';
 import {checkSupply,forecast,orderStock,receiveStock,tick} from '../src/game/engine';
@@ -56,7 +57,7 @@ function contract(id:string):Contract{
   return {id,kind:'avulso',clientId:id,client:id,productId:product,unitsPerDelivery:10,deliveriesTotal:1,deliveriesDone:0,pricePerUnit:70,qualityRequired:70,intervalDays:2,nextDueDay:2,penalty:100,lateDays:0,status:'ativo',proposed:{unitsPerDelivery:10,intervalDays:2,qualityRequired:70},signedDay:1,signedBy:null};
 }
 let g=createInitialState();
-g.hour=23;
+g.hour=15;
 g.contracts=[contract('A')];
 assert.equal(contractStage(g,g.contracts[0]),'Em produção');
 receiveFinished(g,product,11,90);
@@ -67,10 +68,17 @@ assert.equal(contractStock(g,product,'B'),1);
 assert.equal(contractStage(g,g.contracts[1]),'Reservado');
 assert.equal(withdrawFinished(g,product,1,'balcao').length,0);
 receiveFinished(g,product,9,90);
+assert.equal(contractStage(g,g.contracts[1]),'Reservado');
+g=tick(g);
+assert.equal(g.movement!.done.length,0);
+g.employees=[worker()];
+g=tick(g);
 assert.equal(contractStage(g,g.contracts[1]),'Na doca');
 const pallets=expeditionPallets(g);
 assert.equal(pallets.length,2);
 assert(pallets.every(p=>!p.rackId&&p.point[0]>=12&&p.point[1]<0));
+while(g.hour<31)g=tick(g);
+assert.equal(g.shipments.length,0);
 const prior=g;
 g=tick(g);
 assert.equal(g.contractsCompleted,0);

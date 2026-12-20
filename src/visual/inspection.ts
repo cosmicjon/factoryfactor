@@ -13,6 +13,7 @@ export function machineStatus(s:GameState,eq:Equipment){
   if(!report.staffed)return 'Sem operador';
   if(eq.status!=='operando')return 'Parada';
   if(!isRunningNow(s,eq))return 'Fora do turno';
+  if(!s.workingEquipment?.length&&s.movement?.waiting.some(t=>['material','producao'].includes(t.job)&&t.reason==='Equipe ocupada'))return 'Aguarda movimentação';
   if(s.workingEquipment?.includes(eq.id))return 'Produzindo';
   if(s.blockedInputs?.length)return 'Sem material · '+[...new Set(s.blockedInputs)].join(', ');
   return 'Ligada · aguardando produção';
@@ -39,7 +40,7 @@ export function inspect(s:GameState,f:Frame,id:string){
     detail=[operator?.name,machineStatus(s,eq),s.equipment.length>1?'Fluxo da linha compartilhada':''].filter(Boolean).join(' · ');
     const products=s.products.filter(p=>s.machineProducts?.[eq.id]?.includes(p.id));
     flows=f.runningIds.includes(eq.id)?flows.filter(l=>products.some(p=>
-      (l.kind==='producao'&&p.id===l.itemId)||(l.kind==='material'&&p.bom.some(b=>b.itemId===l.itemId)))).map(l=>{
+      (l.kind==='producao'&&p.id===l.itemId)||(l.kind==='material'&&l.taskKey===p.id&&p.bom.some(b=>b.itemId===l.itemId)))).map(l=>{
       const point=selected.point;
       return l.kind==='material'?{...l,to:point}:{...l,from:point,waypoints:[point,[point[0],7] as Point,...(l.waypoints??[]).slice(2)]};
     }):[];
@@ -58,7 +59,13 @@ export function inspect(s:GameState,f:Frame,id:string){
       return c.client+' · '+contractStage(s,c)+' · '+held+' reservadas'+(cargo.length?' · '+cargo.reduce((n,t)=>n+t.qty,0)+' em trânsito':'');
     }).join(' / ')||'Sem pedidos ativos';
     if(dock===1)detail=s.shipments.filter(t=>t.kind==='recebimento'&&t.status==='em_transito').map(t=>t.description+' · D'+(1+Math.floor(t.arrivesAtHour/24))+' às '+t.arrivesAtHour%24+'h').join(' / ')||'Sem compras em trânsito';
-    if(dock===3)detail=f.pendingSales.reduce((n,l)=>n+l.qty,0)+' peças aguardando saída';
+    if(dock===3){
+      const pending=Object.values(s.movement?.orders??{}).reduce((a,b)=>a+b,0);
+      const paid=f.pendingSales.reduce((n,l)=>n+l.qty,0);
+      detail=pending+' peças solicitadas no balcão'+(paid?' · '+paid+' já faturadas em espera':'');
+    }
   }
+  const related=s.movement?.waiting.filter(t=>dock===1&&t.job==='recebimento'||dock===2&&['reserva','entrega'].includes(t.job)||dock===3&&['venda','expedicao_balcao'].includes(t.job));
+  if(id.startsWith('dock-')&&related?.length)detail+=' · '+related.map(t=>t.label+' — '+t.reason).join(' / ');
   return {options,frame:{...f,flows,focus:selected},detail};
 }

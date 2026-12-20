@@ -1,3 +1,4 @@
+import {beginMoves,finishMoves,schedule,waitFor,manifest,staged} from './movement';
 // Motor da simulação. Uma chamada de `tick` = uma hora de jogo.
 // Função pura: recebe o estado, devolve um estado novo. Nada de DOM aqui.
 
@@ -126,8 +127,10 @@ export function forecast(state:GameState){
   simulations.set(sim,plan);
   for(let i=1;i<=24;i++){
     sim.hour++;
+    beginMoves(sim);
     for(const s of sim.shipments){
       if(s.status!=='em_transito'||s.arrivesAtHour>sim.hour)continue;
+      if(s.kind==='recebimento'&&!schedule(sim,[{job:'recebimento',key:s.id,label:itemModel(s.itemId).name,qty:s.qty}]))continue;
       s.status='concluido';
       if(s.kind==='recebimento')receiveStock(sim,s.itemId,s.qty,s.value/s.qty);
       else{
@@ -923,6 +926,7 @@ function processShipments(state: GameState): void {
 
     if (shipment.kind === 'recebimento') {
       const model = itemModel(shipment.itemId);
+      if(!schedule(state,[{job:'recebimento',key:shipment.id,label:model.name,qty:shipment.qty}]))continue;
       receiveStock(state, shipment.itemId, shipment.qty, shipment.value / shipment.qty);
       shipment.status = 'concluido';
       pushEvent(
@@ -1081,7 +1085,10 @@ function processProduction(state: GameState): void {
     if(eq.status==='operando')capacityByMachine.push({id:eq.id,left:report.capacity});
   }
 
-  if (capacityBudget <= 0 || spaceLeft <= 0) return;
+  if (capacityBudget <= 0 || spaceLeft <= 0) {
+    for(const o of openOrders(state))waitFor(state,{job:'material',key:o.id,label:state.products.find(p=>p.id===o.productId)?.name??o.productId,qty:o.quantity-o.produced},spaceLeft<=0?'Sem espaço no estoque':'Aguarda máquina e operador em turno');
+    return;
+  }
 
   const quality = plantQuality(state);
   let produced = 0;
@@ -1157,6 +1164,13 @@ function processProduction(state: GameState): void {
     const work=Math.max(0,Math.min(byCapacity,target-previousProgress));
     const complete=previousProgress+work;
     const units=Math.min(target,Math.floor(complete+1e-8));
+    if(work>0){
+      const machine=capacityByMachine.find(m=>m.left>1e-8);
+      const batch={key:product.id,label:product.name,qty:Math.max(1,units)};
+      const tasks:import('./movement').Task[]=[{...batch,job:'material'}];
+      if(units)tasks.push({...batch,job:'producao'});
+      if(!schedule(state,tasks,machine?.id))continue;
+    }
     progress[product.id]=Math.max(0,complete-units);
     // Attribute the pooled work budget in machine order without changing output.
     let load=work*product.machineLoad;
@@ -1177,7 +1191,10 @@ function processProduction(state: GameState): void {
         const missing = product.bom
           .filter((l) => (state.stock.find((s) => s.itemId === l.itemId)?.qty ?? 0) < l.qty * saving)
           .map((l) => itemModel(l.itemId).name);
-        if(bySpace>=1)state.blockedInputs.push(...missing);
+        if(bySpace>=1){
+          state.blockedInputs.push(...missing);
+          waitFor(state,{job:'material',key:product.id,label:product.name,qty:Math.ceil(remaining[index])},'Falta '+missing.join(', '));
+        }
         if (missing.length > 0 && state.hour % 6 === 0) {
           pushEvent(
             state,
@@ -1241,34 +1258,44 @@ function processSpotSales(state: GameState): void {
   const intensity = dayShift ? 1.5 : 0.25;
   const hasContracts = state.contracts.some(c=>needsDispatch(state,c));
   const spotShare = hasContracts ? 1 - state.strategy.contractShare : 1;
-  if (spotShare <= 0) return;
+  const orders=state.movement!.orders;
 
   // Exclusividade fecha o balcão daquele produto enquanto o contrato durar.
   const exclusive = new Set(exclusiveProductIds(state));
 
-  for (const product of activeProducts(state)) {
-    if (exclusive.has(product.id)) continue;
-    const stockUnits = finished(state, product.id);
-    if (stockUnits < 0.01) continue;
-
-    const disponivel = counterStock(state, product.id);
-    if (disponivel < 0.01) continue;
-
-    const daily = demandFor(state, product);
-    const hourly = (daily / HOURS_PER_DAY) * intensity * spotShare;
-    const carry=state.spotDemandRemainders ?? (state.spotDemandRemainders={});
-    const requested=hourly+(carry[product.id]??0);
-    const sold=Math.min(Math.floor(requested+1e-8),Math.floor(disponivel+1e-8));
-    // Carry only a subunit of demand; unmet full orders do not create a backlog.
-    carry[product.id]=requested-Math.floor(requested+1e-8);
-    if (sold < 0.01) continue;
-
+  const active=activeProducts(state);
+  for(const product of state.products){
+    const key=product.id;
+    const available=counterStock(state,key);
+    let requested=orders[key]??0;
+    if(active.includes(product)&&!exclusive.has(key)&&available>requested){
+      const carry=state.spotDemandRemainders??={};
+      const demand=demandFor(state,product)/HOURS_PER_DAY*intensity*spotShare+(carry[key]??0);
+      const whole=Math.floor(demand+1e-8);
+      carry[key]=demand-whole;
+      requested+=Math.min(whole,available-requested);
+    }
+    if(!requested)continue;
+    orders[key]=requested;
+    const sold=Math.min(requested,available,40);
+    const request={key,label:product.name,qty:requested};
+    if(!sold||exclusive.has(key)){
+      waitFor(state,{...request,job:'venda'},'Aguarda peças livres');
+      continue;
+    }
+    const batch={...request,qty:sold};
+    if(!schedule(state,[{...batch,job:'venda'},{...batch,job:'expedicao_balcao'}]))continue;
     const price = product.price * (1 - state.strategy.discount);
     const gross = sold * price;
     const freight = state.vehicles.length > 0 ? 0 : sold * spotFreight(state);
 
     const lots=withdrawFinished(state,product.id,sold,'balcao');
     if(!lots.length)continue;
+    if(requested===sold)delete orders[key];
+    else {
+      orders[key]-=sold;
+      waitFor(state,{...request,qty:orders[key],job:'venda'},'Aguarda próximo lote');
+    }
     state.lastCounterLots ??= {hour:state.hour,lots:[]};
     state.lastCounterLots.lots.push(...lots);
     post(state, 'venda', `${product.sku} — mercado local (${sold.toFixed(0)} un.)`, gross);
@@ -1331,16 +1358,24 @@ function processContracts(state: GameState): void {
 
   for (const contract of [...state.contracts].sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id))) {
     if (!needsDispatch(state,contract)) continue;
-    if (today < contract.nextDueDay) continue;
+    if (today+2 < contract.nextDueDay) continue;
 
     const model = contractKind(contract.kind);
     const available = contractStock(state, contract.productId, contract.id);
     const units = Math.ceil(contract.unitsPerDelivery);
 
-    if (available >= units) {
+    const task={key:contract.id,label:contract.client,qty:units};
+    const dock=state.movement!.staged;
+    if(available>=units&&!staged(state,contract.id)){
+      if(schedule(state,[{...task,job:'reserva'}]))dock[contract.id]=manifest(state,contract.id);
+    }
+    if(available<units)waitFor(state,{...task,job:'reserva',qty:units-available},'Aguarda produção');
+    if(today<contract.nextDueDay)continue;
+    if(available>=units&&staged(state,contract.id)&&schedule(state,[{...task,job:'entrega'}])){
       const lots=withdrawFinished(state,contract.productId,units,'contrato',contract.id);
       if(!lots.length)continue;
 
+      delete dock[contract.id];
       const vehicle = state.vehicles.find((v) => v.status === 'disponivel');
       const priorityHours =
         state.strategy.deliveryPriority === 'alta'
@@ -1388,6 +1423,8 @@ function processContracts(state: GameState): void {
       state.today.sold+=units; // Sales chart counts dispatches, delivery KPI counts receipts.
       pushEvent(state, `Carga despachada para ${contract.client}. Chega em ${transit}h.`, 'info');
     } else {
+      // Give the scheduled crew the full due day, including the night shift.
+      if(today<=contract.nextDueDay||state.hour%24!==0)continue;
       // Atraso: multa do dia e mais um dia no contador. Antes o teste de
       // rompimento comparava com uma data recém-reescrita e nunca disparava —
       // um contrato impossível cobrava multa para sempre.
@@ -1398,19 +1435,21 @@ function processContracts(state: GameState): void {
       // que a reputação persegue no fechamento do dia. Cobrar os dois cheios
       // punia o mesmo erro duas vezes.
       state.reputation = clamp(state.reputation - 2, 0, 100);
-      contract.nextDueDay = today + 1;
+      contract.nextDueDay = today;
 
       const restam = model.lateTolerance - contract.lateDays;
       pushEvent(
         state,
-        `Entrega atrasada para ${contract.client}: faltaram ` +
-          `${(contract.unitsPerDelivery - available).toFixed(0)} peças prontas. ` +
+        `Entrega atrasada para ${contract.client}: ` +
+          (available>=units?'carga aguardando equipe. ':`faltaram ${units-available} peças prontas. `) +
           `Multa de ${formatBRL(contract.penalty)}.` +
           (restam > 0 ? ` Mais ${restam} dia(s) assim e ele rompe.` : ''),
         'erro',
       );
 
       if (contract.lateDays >= model.lateTolerance) {
+        delete dock[contract.id];
+        state.movement!.waiting=state.movement!.waiting.filter(t=>t.key!==contract.id);
         contract.status = 'rompido';
         state.deliveryRecord.broken += 1;
         recordClientEvent(state, contract.clientId, { contractsBroken: 1 });
@@ -2083,16 +2122,18 @@ export function tick(previous: GameState): GameState {
   const earlyProduct=state.products.find(p=>p.id==='gab-200');
   if(earlyProduct&&!earlyProduct.unlocked){earlyProduct.requiresTotalProduced=150;earlyProduct.requiresQuality=72;earlyProduct.unlockHint='Produza 150 peças e mantenha acabamento médio de 72.';}
 
+  beginMoves(state);
   processShipments(state);
   runHourlyDelegates(state);
   const overtimeCrew=state.employees.filter(e=>e.role==='operador'&&state.equipment.some(eq=>eq.id===e.station&&eq.status==='operando'&&!eq.nightShift&&overtimeActive(state,eq))).map(e=>e.id);
+  processContracts(state);
   processProduction(state);
   processSpotSales(state);
   processHourlyCosts(state,overtimeCrew);
+  finishMoves(state);
   if(requestOvertime(state))pushEvent(state,'Supervisor/RH solicita horas extras para as ordens pendentes. Aprove ou recuse no aviso.','alerta');
 
   if (dayOf(state.hour) !== dayBefore) {
-    processContracts(state);
     processDailyClose(state);
     runDailyDelegates(state);
   }

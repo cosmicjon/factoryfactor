@@ -163,7 +163,7 @@ export class FactoryWorld {
  focusedUnit='';layoutKey='';visualKey='';state:GameState|null=null;frame:Frame|null=null;labels=true;elapsed=0;lastTime=0;raf=0;resizeObserver:ResizeObserver;disposed=false;
  routeVehicles:{group:THREE.Group;start:THREE.Vector3;end:THREE.Vector3}[]=[];
  forkliftLayer=new THREE.Group();forklifts=new ForkliftFleetManager(this.forkliftLayer);
- moving:{group:THREE.Group;flow:Flow;delay:number;tag:THREE.Sprite}[]=[];
+ moving:{group:THREE.Group;flow:Flow;delay:number;duration:number;tag:THREE.Sprite}[]=[];
  actors:{group:THREE.Group;arms:THREE.Mesh[];legs:THREE.Mesh[];start:THREE.Vector3;target:THREE.Vector3;working:boolean;role:string;task:string;index:number}[]=[];
  machines:{part?:THREE.Mesh;base?:number;id:string;rotor?:THREE.Object3D}[]=[];
  positions=new Map<string,THREE.Vector3>();targets=new Map<string,THREE.Vector3>();pickables:THREE.Mesh[]=[];pointerStart={x:0,y:0};sun:THREE.DirectionalLight;hemisphere:THREE.HemisphereLight;
@@ -411,13 +411,13 @@ export class FactoryWorld {
    const span=Math.max(1,sh.arrivesAtHour-sh.departedAtHour);const progress=Math.max(0,Math.min(1,(s.hour-sh.departedAtHour)/span));const previous=Math.max(0,Math.min(1,(s.hour-1-sh.departedAtHour)/span));
    const sub=new THREE.Group();const lane=transits.indexOf(sh)%3;const route=(p:number)=>{const [x,z]=shipmentPosition(sh.kind,p,lane);return new THREE.Vector3(x,0,z);};
    const start=route(previous),end=route(progress);sub.position.copy(start);sub.rotation.y=Math.atan2(end.x-start.x,end.z-start.z);truck(sub,sh.kind==='recebimento'?'#d5a554':'#5c95c6');g.add(sub);this.routeVehicles.push({group:sub,start,end});
-   if(labels)label(sub,`${amount(sh.qty)} ${sh.kind==='recebimento'?itemModel(sh.itemId).unit:'un.'} · ${Math.max(0,sh.arrivesAtHour-s.hour)}h`,0,3.3,0,'#f4f8fb','#365268',7);
+   if(labels)label(sub,`${amount(sh.qty)} ${sh.kind==='recebimento'?itemModel(sh.itemId).unit:'un.'} · ${sh.arrivesAtHour<=s.hour?'Descarga pendente':(sh.arrivesAtHour-s.hour)+'h'}`,0,3.3,0,'#f4f8fb','#365268',7);
   }
   s.vehicles.filter(v=>v.status!=='em_rota').forEach((v,i)=>{const sub=new THREE.Group();sub.position.set(28.4+(i%2)*2.8,0,13+Math.floor(i/2)*4.8);truck(sub,v.status==='manutencao'?'#cf9b59':'#5c95c6');g.add(sub);});
   const night=!isDayShift(s.hour);this.hemisphere.intensity=night?1.15:1.65;this.sun.intensity=night?.85:2.2;this.sun.color.set(night?'#c3d9f5':'#fff4dc');
   this.scene.background=new THREE.Color(night?'#9caeb7':'#e5e8e4');
   if(newHour){this.elapsed=0;clearGroup(this.cargo);this.moving=[];
-   f.flows.forEach((flow,i)=>{const sub=new THREE.Group();const scale=.65+Math.min(1,Math.log10(1+flow.qty)/4);const figure=new THREE.Group();figure.scale.setScalar(scale);cargoFigure(figure,flow.cargo??(flow.kind==='material'||flow.kind==='recebimento'?'insumo':'balcao'),flow.itemId);sub.add(figure);const tag=label(sub,`${flow.unit==='un.'?pieces(flow.qty):amount(flow.qty)} ${flow.unit}`,0,1.15,0,'#f6f9fa','#273f4f',3.5);tag.visible=labels;this.cargo.add(sub);this.moving.push({group:sub,flow,delay:i%3*.05,tag});});
+   f.flows.forEach((flow,i)=>{const sub=new THREE.Group();const scale=.65+Math.min(1,Math.log10(1+flow.qty)/4);const figure=new THREE.Group();figure.scale.setScalar(scale);cargoFigure(figure,flow.cargo??(flow.kind==='material'||flow.kind==='recebimento'?'insumo':'balcao'),flow.itemId);sub.add(figure);const tag=label(sub,`${flow.worker?flow.worker+' · ':''}${flow.unit==='un.'?pieces(flow.qty):amount(flow.qty)} ${flow.unit}`,0,1.15,0,'#f6f9fa','#273f4f',3.5);tag.visible=labels;this.cargo.add(sub);this.moving.push({group:sub,flow,delay:i/f.flows.length,duration:1/f.flows.length,tag});});
   }
   this.tags.visible=labels;this.moving.forEach(m=>m.tag.visible=labels);
  }
@@ -440,7 +440,29 @@ export class FactoryWorld {
    }
    for(const m of this.machines){if(!s.paused&&this.frame?.runningIds.includes(m.id)&&s.equipment.some(eq=>eq.id===m.id&&isRunningNow(s,eq))){if(m.part&&m.base!==undefined)m.part.position.y=m.base+Math.sin((s.hour+this.elapsed)*18)*.12;if(m.rotor)m.rotor.rotation.y+=dt*8;}}
    if(!s.paused)for(const vehicle of this.routeVehicles)vehicle.group.position.copy(vehicle.start).lerp(vehicle.end,p);
-   for(const m of this.moving){const q=Math.max(0,Math.min(1,(p-m.delay)/.82));m.group.visible=p<.999;const [x,z]=m.flow.from,[xx,zz]=m.flow.to;const route=m.flow.waypoints?.map(([px,pz])=>new THREE.Vector3(px,.15,pz))??[new THREE.Vector3(x,.15,z),new THREE.Vector3(x,.15,7),new THREE.Vector3(xx,.15,7),new THREE.Vector3(xx,.15,zz)];const pos=along(route,q);m.group.position.copy(pos);const next=along(route,Math.min(1,q+.015));const heading=Math.atan2(next.x-pos.x,next.z-pos.z);if(m.group.visible)this.forklifts.syncPosition('flow-'+this.moving.indexOf(m),pos.x,pos.z,heading,q,q*8);}
+   for(const [index,m] of this.moving.entries()){
+    const phase=(p-m.delay)/m.duration;
+    m.group.visible=false;
+    if(phase<0||phase>=1)continue;
+    const handler=this.actors.find(a=>s.employees[a.index]?.id===m.flow.employeeId);
+    if(!handler)continue;
+    const [x,z]=m.flow.from,[xx,zz]=m.flow.to;
+    const route=m.flow.waypoints?.map(([px,pz])=>new THREE.Vector3(px,.15,pz))??
+      [new THREE.Vector3(x,.15,z),new THREE.Vector3(x,.15,7),new THREE.Vector3(xx,.15,7),new THREE.Vector3(xx,.15,zz)];
+    // Walk up to the pallet, handle it, then return to the assigned post.
+    const q=Math.min(1,Math.max(0,(phase-.18)/.64));
+    const pos=along(route,q);
+    const tangent=along(route,Math.min(1,q+.015)).sub(along(route,Math.max(0,q-.015)));
+    const heading=Math.atan2(tangent.x,tangent.z);
+    const pickup=new THREE.Vector3(pos.x-Math.sin(heading)*.9,0,pos.z-Math.cos(heading)*.9);
+    const contact=Math.max(0,Math.min(1,phase/.18,(1-phase)/.18));
+    handler.group.position.lerp(pickup,contact);
+    handler.group.rotation.y=heading;
+    handler.legs.forEach((leg,i)=>leg.rotation.x=Math.sin(phase*38)*.32*(i%2?-1:1));
+    m.group.visible=phase<.82;
+    m.group.position.copy(pos);
+    if(contact>=1&&m.group.visible)this.forklifts.syncPosition('flow-'+index,pos.x,pos.z,heading,q,q*8);
+   }
    this.forklifts.retainOnly(new Set(this.moving.flatMap((m,i)=>m.group.visible?['flow-'+i]:[])));
   }
   this.controls.update();this.layoutLabels();if(!document.hidden)this.renderer.render(this.scene,this.camera);

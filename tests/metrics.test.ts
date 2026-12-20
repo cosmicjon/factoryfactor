@@ -1,3 +1,4 @@
+import {worker} from './crew';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createInitialState } from '../src/game/initialState';
@@ -44,7 +45,7 @@ for (const spec of sceneCharts(base())) { const axis = chartScale(spec); assert.
 
 // Nine days of real sales and daily dispatches. Independent observation totals
 // validate midnight closing, fractional units, price changes and the 7-day window.
-let game = base(); game.finishedGoods['sup-100'] = 2000;
+let game = base(); game.employees=[worker(),worker("vendedor")]; game.finishedGoods['sup-100'] = 2000;
 game.products.forEach(product => { product.active = product.id === 'sup-100'; });
 game = reducer(game, { type: 'REFRESH_CONTRACTS' });
 const offer = game.contracts.find(contract => contract.productId === 'sup-100') ?? game.contracts[0]; assert.ok(offer);
@@ -108,4 +109,4 @@ const renderer = new CanvasSceneRenderer(); renderer.setSize(800, 600); renderer
 const scene = new THREE.Scene(); scene.add(metrics.root); const camera = new THREE.OrthographicCamera(-40, 40, 30, -30, .1, 1000); camera.position.set(43, 46, 55); camera.lookAt(0, 0, 0);
 renderer.render(scene, camera); assert.equal(images, 7, 'fallback paints 3 chart textures and 4 quantity badges'); assert.equal(invalid, 0);
 metrics.dispose(); renderer.dispose();
-console.log(JSON.stringify({ passed: true, engineHours: 216, dailyCloses: closed, charts: 3, quantityCards: 4, cases: ['cash versus DRE', 'negative profit', 'same-hour zero-net entries', 'consignment payment', 'midnight dispatch', 'fractional sales and price changes', 'load/reset', '7-day retention', 'missing data gaps', 'separate pending stock', 'fallback charts', 'finite drawing coordinates'] }, null, 2));
+console.log(JSON.stringify({ passed: true, engineHours: 216, dailyCloses: closed, charts: 3, quantityCards: 4, cases: ['cash versus DRE', 'negative profit', 'same-hour zero-net entries', 'consignment payment', 'staffed dispatch', 'fractional sales and price changes', 'load/reset', '7-day retention', 'missing data gaps', 'separate pending stock', 'fallback charts', 'finite drawing coordinates'] }, null, 2));

@@ -59,6 +59,7 @@ export type GameAction = WorkforceAction
   | { type: 'TICK' }
   | { type: 'SET_CASH_RESERVE'; value: number }
   | { type: 'SKIP_TO_MORNING' }
+  | { type:'SET_MOVEMENT_LEAD'; job:import('./movement').Job; employeeId:string }
   | { type: 'SET_AUTO_PAUSE'; enabled: boolean }
   | { type: 'TOGGLE_PAUSE' }
   | { type: 'SET_SPEED'; speed: 1 | 2 | 4 }
@@ -156,6 +157,7 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'SET_CASH_RESERVE':
       if (!Number.isFinite(action.value) || action.value < 0) return false;
       state.autoReorderCashFloor = Math.round(action.value); return true;
+    case 'SET_MOVEMENT_LEAD': state.movementLeads={...state.movementLeads,[action.job]:action.employeeId};return true;
     case 'SET_AUTO_PAUSE': state.autoPauseImportant=action.enabled; return true;
     case 'SKIP_TO_MORNING': {
       const h=state.hour%24;

@@ -157,7 +157,7 @@ export function InventoryStation() {
   <strong>Consumo previsto · próximas 24 h</strong>
   {ITEM_MODELS.filter(m=>plan.usage[m.itemId]||plan.incoming.some(s=>s.itemId===m.itemId)||stockLine(state,m.itemId)).map(m=>
     <div key={m.itemId}><b>{m.name}</b> · {(stockLine(state,m.itemId)?.qty??0).toLocaleString('pt-BR')} {m.unit} no estoque
-    <br/>Previsão de uso {(plan.usage[m.itemId]??0).toLocaleString('pt-BR')} {m.unit} · {plan.incoming.filter(s=>s.itemId===m.itemId).map(s=>`+${s.qty} em ${atHour(s.arrivesAtHour)}`).join(' · ')||'Sem compra em trânsito'}
+    <br/>Previsão de uso {(plan.usage[m.itemId]??0).toLocaleString('pt-BR')} {m.unit} · {plan.incoming.filter(s=>s.itemId===m.itemId).map(s=>s.arrivesAtHour<=state.hour?`${s.qty} aguardando descarga`:`+${s.qty} em ${atHour(s.arrivesAtHour)}`).join(' · ')||'Sem compra em trânsito'}
     {plan.risks.filter(r=>r.itemId===m.itemId).map(r=><p key={r.product}>Risco de parada · {r.product} em {atHour(r.hour)}</p>)}</div>)}
 </section><label className="cash-reserve-setting"><span>Reserva para reposição (R$)</span><input aria-label="Reserva mínima de caixa para reposição automática" type="number" min="0" step="100" value={state.autoReorderCashFloor??5000} onChange={e=>dispatch({type:'SET_CASH_RESERVE',value:Number(e.target.value)})}/><small>Compras automáticas preservam este saldo. Compras manuais seguem sua decisão.</small></label><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
@@ -203,7 +203,7 @@ export function InventoryStation() {
               key={s.id}
               label={s.description}
               hint={`comprado no dia ${dayOf(s.departedAtHour)}`}
-              value={`chega no dia ${dayOf(s.arrivesAtHour)}`}
+              value={s.arrivesAtHour<=state.hour?"Aguarda descarga":`chega no dia ${dayOf(s.arrivesAtHour)}`}
             />
           ))
         )}

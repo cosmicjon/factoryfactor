@@ -1,3 +1,4 @@
+import {worker} from './crew';
 // Mounted React lifecycle test. Uses react-test-renderer 18.3.1 as an optional
 // development dependency; no WebGL/browser or visual review is performed.
 import assert from 'node:assert/strict';
@@ -116,7 +117,7 @@ async function run() {
 
   // Continue an actual persisted night queue. The frame hook stays alive while
   // game UI is unmounted in menu/settings/exit, so its lots cannot vanish.
-  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, paused: false, spotDemandRemainders:{'sup-100':0.99}, finishedGoods: { 'sup-100': 80 } };
+  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, employees:[worker()], paused: false, spotDemandRemainders:{'sup-100':0.99}, finishedGoods: { 'sup-100': 80 } };
   const queue = [{ productId: 'sup-100', label: 'SUP-100', qty: 7.125, soldAtHour: 19 }];
   assert.equal(saveSession(night, queue), 'saved');
   await mount();
@@ -125,7 +126,8 @@ async function run() {
   assert.deepEqual(frame().pendingSales, queue);
   await tickOnce();
   const nightState = state(), nightFrame = frame();
-  assert.ok(nightFrame.pendingSales.reduce((sum,l)=>sum+l.qty,0) > queue[0].qty);
+  assert.deepEqual(nightFrame.pendingSales,queue);
+  assert.ok(nightState.movement!.orders['sup-100']>0);
   await menu();
   assert.deepEqual(restoreFrame(readSession()!).pendingSales, nightFrame.pendingSales);
   await click(button('Continue'));

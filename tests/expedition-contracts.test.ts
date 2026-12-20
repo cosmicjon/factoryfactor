@@ -1,3 +1,4 @@
+import {worker} from './crew';
 import assert from 'node:assert/strict';
 import { createInitialState } from '../src/game/initialState';
 import { tick, signContract } from '../src/game/engine';
@@ -77,6 +78,6 @@ for(let i=0;i<48;i++){
  assert.deepEqual(decodeDockCheckpoint(state,encodeDockCheckpoint(state,pending)),pending);
  assert.equal(expeditionPallets(state,pending).reduce((n,p)=>n+p.qty,0),finishedLots(state).reduce((n,l)=>n+l.qty,0)+pending.reduce((n,l)=>n+l.qty,0));
 }
-const shipment=factory();shipment.hour=23;shipment.finishedGoods={};shipment.contracts=[proposal({status:'ativo',nextDueDay:2})];receiveFinished(shipment,'sup-100',20,83);
+const shipment=factory();shipment.hour=31;shipment.equipment[0].status="parado";shipment.employees.push(worker());shipment.finishedGoods={};shipment.contracts=[proposal({status:'ativo',nextDueDay:2})];receiveFinished(shipment,'sup-100',20,83);
 const shipped=tick(shipment),cargo=shipped.shipments.find(s=>s.kind==='entrega')!;assert.ok(cargo);assert.equal(cargo.qty,20);assert.equal(cargo.lots!.reduce((n,l)=>n+l.qty,0),20);assert.equal(cargo.quality,83);assert.equal(shipped.finishedGoods['sup-100'],0);
 console.log('PASS: negotiated signature parity, mixed-product capacity, real deadlines, stock without machinery, no double reservations; FIFO lots, three package types, separated pallets, 48 reconciled hours, saved night queues and complete contract manifests.');

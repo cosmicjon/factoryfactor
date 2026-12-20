@@ -1,3 +1,4 @@
+import {worker} from './crew';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import App from '../src/App';
@@ -68,10 +69,11 @@ assert.deepEqual(menuButtons.map(button => button.match(/<span>(Tutorial|Novo Jo
 assert.match(menuButtons.find(button => button.includes('>Continue<'))!, /disabled=""/);
 assert.equal(writes, initialWrites);
 
-// Real overnight counter sales: reload must retain the exact economic state and
+// Legacy paid queue and new unbilled orders: reload must retain the exact economic state and
 // the queue, then morning dispatch must not credit those sales a second time.
-let game = { ...free, hour: 18, paused: false, finishedGoods: { 'sup-100': 500 } };
+let game = { ...free, employees:[worker()], hour: 18, paused: false, finishedGoods: { 'sup-100': 500 } };
 let pending = emptyFrame(game.hour).pendingSales;
+pending.push({productId:'sup-100',label:'Suporte',qty:3,soldAtHour:18});
 for (let i = 0; i < 6; i++) {
   const before = game; game = tick(game);
   pending = projectDockHour(before, game, observeHour(before, game), pending).pending;
