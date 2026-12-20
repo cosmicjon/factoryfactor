@@ -1,0 +1,737 @@
+{
+  "actions": {
+    "SET_AUTO_PAUSE": 1,
+    "TOGGLE_PAUSE": 1,
+    "SEARCH_CANDIDATES": 1,
+    "HIRE": 1,
+    "ASSIGN_OPERATOR": 1,
+    "START_EQUIPMENT": 1,
+    "ORDER_STOCK": 63,
+    "REFRESH_CONTRACTS": 11,
+    "ACCEPT_CONTRACT": 11,
+    "TICK": 2160,
+    "MAINTAIN_EQUIPMENT": 7
+  },
+  "rows": [
+    {
+      "days": 1,
+      "cash": 26626.66,
+      "produced": 52,
+      "received": 0,
+      "completed": 0,
+      "shortageHours": 0
+    },
+    {
+      "days": 2,
+      "cash": 27583.59,
+      "produced": 99,
+      "received": 0,
+      "completed": 0,
+      "shortageHours": 0
+    },
+    {
+      "days": 3,
+      "cash": 27890.1,
+      "produced": 150,
+      "received": 1,
+      "completed": 1,
+      "shortageHours": 0
+    },
+    {
+      "days": 4,
+      "cash": 28912.28,
+      "produced": 200,
+      "received": 1,
+      "completed": 1,
+      "shortageHours": 0
+    },
+    {
+      "days": 5,
+      "cash": 29599.23,
+      "produced": 249,
+      "received": 1,
+      "completed": 1,
+      "shortageHours": 0
+    },
+    {
+      "days": 6,
+      "cash": 28321.53,
+      "produced": 285,
+      "received": 1,
+      "completed": 1,
+      "shortageHours": 0
+    },
+    {
+      "days": 7,
+      "cash": 31318.39,
+      "produced": 334,
+      "received": 2,
+      "completed": 2,
+      "shortageHours": 0
+    },
+    {
+      "days": 8,
+      "cash": 32104.02,
+      "produced": 381,
+      "received": 2,
+      "completed": 2,
+      "shortageHours": 0
+    },
+    {
+      "days": 9,
+      "cash": 30481.46,
+      "produced": 428,
+      "received": 2,
+      "completed": 2,
+      "shortageHours": 0
+    },
+    {
+      "days": 10,
+      "cash": 33424.57,
+      "produced": 475,
+      "received": 3,
+      "completed": 3,
+      "shortageHours": 0
+    },
+    {
+      "days": 11,
+      "cash": 31525.13,
+      "produced": 520,
+      "received": 3,
+      "completed": 3,
+      "shortageHours": 0
+    },
+    {
+      "days": 12,
+      "cash": 32007.96,
+      "produced": 566,
+      "received": 3,
+      "completed": 3,
+      "shortageHours": 0
+    },
+    {
+      "days": 13,
+      "cash": 35203.89,
+      "produced": 618,
+      "received": 4,
+      "completed": 4,
+      "shortageHours": 0
+    },
+    {
+      "days": 14,
+      "cash": 33520.62,
+      "produced": 670,
+      "received": 4,
+      "completed": 4,
+      "shortageHours": 0
+    },
+    {
+      "days": 15,
+      "cash": 34481.35,
+      "produced": 720,
+      "received": 4,
+      "completed": 4,
+      "shortageHours": 0
+    },
+    {
+      "days": 16,
+      "cash": 35041.59,
+      "produced": 770,
+      "received": 5,
+      "completed": 5,
+      "shortageHours": 0
+    },
+    {
+      "days": 17,
+      "cash": 36096.98,
+      "produced": 819,
+      "received": 5,
+      "completed": 5,
+      "shortageHours": 0
+    },
+    {
+      "days": 18,
+      "cash": 36832.7,
+      "produced": 868,
+      "received": 5,
+      "completed": 5,
+      "shortageHours": 0
+    },
+    {
+      "days": 19,
+      "cash": 35574.63,
+      "produced": 904,
+      "received": 5,
+      "completed": 5,
+      "shortageHours": 0
+    },
+    {
+      "days": 20,
+      "cash": 38406.27,
+      "produced": 952,
+      "received": 6,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 21,
+      "cash": 36954.43,
+      "produced": 999,
+      "received": 6,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 22,
+      "cash": 37406,
+      "produced": 1045,
+      "received": 6,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 23,
+      "cash": 38334.93,
+      "produced": 1091,
+      "received": 6,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 24,
+      "cash": 36354.35,
+      "produced": 1136,
+      "received": 6,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 25,
+      "cash": 39637.78,
+      "produced": 1182,
+      "received": 7,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 26,
+      "cash": 40129.24,
+      "produced": 1217,
+      "received": 7,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 27,
+      "cash": 38716.26,
+      "produced": 1267,
+      "received": 7,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 28,
+      "cash": 39760.77,
+      "produced": 1313,
+      "received": 7,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 29,
+      "cash": 40253.44,
+      "produced": 1352,
+      "received": 8,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 30,
+      "cash": 41057.61,
+      "produced": 1386,
+      "received": 8,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 31,
+      "cash": 42098.22,
+      "produced": 1435,
+      "received": 8,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 32,
+      "cash": 40586.03,
+      "produced": 1482,
+      "received": 8,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 33,
+      "cash": 43602.04,
+      "produced": 1521,
+      "received": 9,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 34,
+      "cash": 44364.12,
+      "produced": 1555,
+      "received": 9,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 35,
+      "cash": 42901.12,
+      "produced": 1601,
+      "received": 9,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 36,
+      "cash": 43705.85,
+      "produced": 1646,
+      "received": 9,
+      "completed": 6,
+      "shortageHours": 0
+    },
+    {
+      "days": 37,
+      "cash": 48059.19,
+      "produced": 1699,
+      "received": 10,
+      "completed": 7,
+      "shortageHours": 0
+    },
+    {
+      "days": 38,
+      "cash": 46500.07,
+      "produced": 1750,
+      "received": 10,
+      "completed": 7,
+      "shortageHours": 0
+    },
+    {
+      "days": 39,
+      "cash": 47608.32,
+      "produced": 1801,
+      "received": 10,
+      "completed": 7,
+      "shortageHours": 0
+    },
+    {
+      "days": 40,
+      "cash": 46085.02,
+      "produced": 1846,
+      "received": 10,
+      "completed": 7,
+      "shortageHours": 0
+    },
+    {
+      "days": 41,
+      "cash": 49603.36,
+      "produced": 1896,
+      "received": 11,
+      "completed": 8,
+      "shortageHours": 0
+    },
+    {
+      "days": 42,
+      "cash": 50713.85,
+      "produced": 1945,
+      "received": 11,
+      "completed": 8,
+      "shortageHours": 0
+    },
+    {
+      "days": 43,
+      "cash": 48944.09,
+      "produced": 1991,
+      "received": 11,
+      "completed": 8,
+      "shortageHours": 0
+    },
+    {
+      "days": 44,
+      "cash": 50030.63,
+      "produced": 2039,
+      "received": 11,
+      "completed": 8,
+      "shortageHours": 0
+    },
+    {
+      "days": 45,
+      "cash": 48828.3,
+      "produced": 2080,
+      "received": 11,
+      "completed": 8,
+      "shortageHours": 0
+    },
+    {
+      "days": 46,
+      "cash": 52168.32,
+      "produced": 2126,
+      "received": 12,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 47,
+      "cash": 52947.2,
+      "produced": 2172,
+      "received": 12,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 48,
+      "cash": 51069.1,
+      "produced": 2218,
+      "received": 12,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 49,
+      "cash": 51925.75,
+      "produced": 2270,
+      "received": 12,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 50,
+      "cash": 50012.95,
+      "produced": 2321,
+      "received": 12,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 51,
+      "cash": 51074.56,
+      "produced": 2372,
+      "received": 12,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 52,
+      "cash": 55915.79,
+      "produced": 2422,
+      "received": 13,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 53,
+      "cash": 54180.8,
+      "produced": 2464,
+      "received": 13,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 54,
+      "cash": 55023.79,
+      "produced": 2499,
+      "received": 13,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 55,
+      "cash": 56119.26,
+      "produced": 2548,
+      "received": 13,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 56,
+      "cash": 54638.25,
+      "produced": 2595,
+      "received": 13,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 57,
+      "cash": 59061.84,
+      "produced": 2642,
+      "received": 14,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 58,
+      "cash": 57644.56,
+      "produced": 2687,
+      "received": 14,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 59,
+      "cash": 58442.07,
+      "produced": 2721,
+      "received": 14,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 60,
+      "cash": 59063.29,
+      "produced": 2767,
+      "received": 14,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 61,
+      "cash": 57288.97,
+      "produced": 2819,
+      "received": 14,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 62,
+      "cash": 62015.24,
+      "produced": 2870,
+      "received": 15,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 63,
+      "cash": 60635.8,
+      "produced": 2912,
+      "received": 15,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 64,
+      "cash": 61115.36,
+      "produced": 2947,
+      "received": 15,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 65,
+      "cash": 62235.84,
+      "produced": 2997,
+      "received": 15,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 66,
+      "cash": 60738.04,
+      "produced": 3046,
+      "received": 15,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 67,
+      "cash": 65196.55,
+      "produced": 3094,
+      "received": 16,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 68,
+      "cash": 66295.21,
+      "produced": 3135,
+      "received": 16,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 69,
+      "cash": 64592.91,
+      "produced": 3170,
+      "received": 16,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 70,
+      "cash": 65639.96,
+      "produced": 3216,
+      "received": 16,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 71,
+      "cash": 66333.71,
+      "produced": 3262,
+      "received": 16,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 72,
+      "cash": 68153.56,
+      "produced": 3308,
+      "received": 17,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 73,
+      "cash": 69294.39,
+      "produced": 3358,
+      "received": 17,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 74,
+      "cash": 67633.17,
+      "produced": 3394,
+      "received": 17,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 75,
+      "cash": 68443.46,
+      "produced": 3444,
+      "received": 17,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 76,
+      "cash": 69459.88,
+      "produced": 3494,
+      "received": 17,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 77,
+      "cash": 71795.04,
+      "produced": 3544,
+      "received": 18,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 78,
+      "cash": 72563.05,
+      "produced": 3584,
+      "received": 18,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 79,
+      "cash": 73415.92,
+      "produced": 3619,
+      "received": 18,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 80,
+      "cash": 72003.97,
+      "produced": 3667,
+      "received": 18,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 81,
+      "cash": 72987.31,
+      "produced": 3714,
+      "received": 18,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 82,
+      "cash": 74942.63,
+      "produced": 3760,
+      "received": 19,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 83,
+      "cash": 75997.57,
+      "produced": 3806,
+      "received": 19,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 84,
+      "cash": 76372.61,
+      "produced": 3842,
+      "received": 19,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 85,
+      "cash": 74666.91,
+      "produced": 3894,
+      "received": 19,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 86,
+      "cash": 75960.19,
+      "produced": 3943,
+      "received": 19,
+      "completed": 9,
+      "shortageHours": 0
+    },
+    {
+      "days": 87,
+      "cash": 79642.03,
+      "produced": 3993,
+      "received": 20,
+      "completed": 10,
+      "shortageHours": 0
+    },
+    {
+      "days": 88,
+      "cash": 80459.23,
+      "produced": 4044,
+      "received": 20,
+      "completed": 10,
+      "shortageHours": 0
+    },
+    {
+      "days": 89,
+      "cash": 81560.02,
+      "produced": 4091,
+      "received": 20,
+      "completed": 10,
+      "shortageHours": 0
+    },
+    {
+      "days": 90,
+      "cash": 80149.54,
+      "produced": 4140,
+      "received": 20,
+      "completed": 10,
+      "shortageHours": 0
+    }
+  ]
+}
