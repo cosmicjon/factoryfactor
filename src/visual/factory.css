@@ -28,3 +28,15 @@
 @media(min-width:981px){.management-drawer{width:480px;max-width:40%}}
 @media(min-width:601px) and (max-width:980px){.factory-nav{width:96px;min-width:96px;overflow-y:auto}.factory-nav button{min-height:61px}.factory-nav button span{font-size:12px}.play-space{flex-direction:column}.management-drawer{position:relative;top:auto;right:auto;bottom:auto;width:100%;max-width:100%;height:54%;min-height:220px;flex:0 0 54%;border-left:0;border-top:1px solid #496270}.world-region{min-height:140px}.drawer-heading{padding:8px 14px}.drawer-heading small{display:none}.drawer-heading h2{font-size:18px}.drawer-content{padding:10px 14px}.game-date small{max-width:165px;white-space:normal}.factory-header{gap:10px}.header-location{display:none}.plant-facts{display:none}.save-status{max-width:260px}}
 @media(max-width:600px){.factory-nav button{min-width:94px;width:94px}.factory-nav button span{font-size:12px}.save-status{max-width:190px}.game-date small{font-size:11px;max-width:130px}.plant-controls{padding:5px 10px;gap:6px}.plant-controls .auto-pause-setting{width:100%}.mission-card{max-width:210px}.clock-controls{max-width:calc(100% - 20px);flex-wrap:wrap}.skip-morning{font-size:12px}}
+
+/* Visual test: warm, neutral industrial presentation, coordinated with the 3D miniature. */
+.world-region{background:#e5e8e4}
+.world-heading{color:#244345}
+.world-heading .eyebrow{color:#6c8480}
+.world-tools{background:#fbfcf8ed;border-color:#ffffff;box-shadow:0 4px 16px #354b4b1a}
+.world-tools button{color:#486465}
+.world-tools button:hover,.world-tools button.selected{background:#e2ebe6;color:#1e5955}
+.metric-strip{background:#f7f8f4;border-bottom-color:#c7d2cd}
+.metric-strip>button{border-right-color:#d9e0d9}
+.metric-strip>button:hover{background:#e9eee8}
+.factory-footer{background:#f2f5ef;border-top-color:#c9d4ce}

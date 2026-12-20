@@ -100,9 +100,9 @@ export function quantityCards(state: GameState, frame: Frame): QuantityCard[] {
     byUnit.set(unit, (byUnit.get(unit) ?? 0) + line.qty);
   }
   return [
-    { id: 'materials', title: 'INSUMOS', lines: byUnit.size ? [...byUnit].map(([unit, qty]) => `${metricNumber(qty)} ${unit}`) : ['0 itens'], caption: 'no estoque', color: '#966517', position: [-18.5, 4.3, 1.5] },
+    { id: 'materials', title: 'INSUMOS', lines: byUnit.size ? [...byUnit].map(([unit, qty]) => `${metricNumber(qty)} ${unit}`) : ['0 itens'], caption: 'no estoque', color: '#966517', position: [-18.5, 4.3, -6.5] },
     { id: 'contract', title: 'CONTRATOS', lines: [`${pieces(contract)} un.`], caption: 'reservadas', color: '#237dca', position: anchor('contrato',[18,4.2,-7]) },
-    { id: 'counter', title: 'BALCÃO', lines: [`${pieces(counter)} un.`], caption: 'disponíveis', color: '#a56827', position: anchor('balcao',[0,4.2,-7]) },
+    { id: 'counter', title: 'BALCÃO', lines: [`${pieces(counter)} un.`], caption: 'disponíveis', color: '#a56827', position: anchor('balcao',[5,4.2,-11]) },
     { id: 'pending', title: 'AGUARDO · DOCA 3', lines: [`${pieces(pending)} un.`], caption: 'aguardam saída', color: '#9864ae', position: anchor('aguardo',[21,4.8,3.3]) },
   ];
 }
