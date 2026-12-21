@@ -1,3 +1,4 @@
+import {roles,onDuty,type Job} from '../game/movement';
 import type { GameState } from '../game/types';
 import { dayOf, isDayShift, isRunningNow } from '../game/selectors';
 import { allocateFinishedLots } from '../game/finished-goods';
@@ -8,7 +9,7 @@ import { DOCKS, FINISHED_ZONES, dockExitPath, palletApproach, palletTransferPath
 
 /** Uses the existing machine night shift; it does not create a logistics shift. */
 export function dock3IsOpen(state:GameState):boolean {
-  return isDayShift(state.hour)||state.equipment.some(eq=>isRunningNow(state,eq));
+  return state.employees.some(e=>roles.expedicao_balcao.includes(e.role)&&onDuty(state,e));
 }
 export interface FinishedAllocation {productId:string;contract:number;counter:number}
 /** Same near-term reservation window and exclusivity as the original counter sales.
@@ -25,7 +26,7 @@ export function finishedAllocation(state:GameState):FinishedAllocation[]{
 export interface DockProjection {pending:PendingSale[];frame:Frame}
 export function projectDockHour(before:GameState,after:GameState,raw:Frame,pending:readonly PendingSale[]):DockProjection {
   if(after.hour<=before.hour)return {pending:pending.map(p=>({...p})),frame:raw};
-  const open=dock3IsOpen(after),queue=pending.map(p=>({...p}));
+  const open=dock3IsOpen(after)||!!after.movement?.done.some(d=>d.job==='expedicao_balcao'),queue=pending.map(p=>({...p}));
   const flows:Flow[]=[];
   const beforePositions=expeditionPallets(before,pending);
   const beforeCrossAisle=floorPlan(before).productionNorth-.5,afterCrossAisle=floorPlan(after).productionNorth-.5;
@@ -42,33 +43,64 @@ export function projectDockHour(before:GameState,after:GameState,raw:Frame,pendi
     if(held)held.qty+=flow.qty;else queue.push({productId:flow.itemId,label:flow.label,qty:flow.qty,soldAtHour:after.hour,...(flow.lotId?{lotId:flow.lotId}:{}),...(flow.source?{source:flow.source}:{}),...(flow.orderId?{orderId:flow.orderId}:{}),...(flow.createdHour!==undefined?{createdHour:flow.createdHour}:{})});
   }
   const afterPositions=expeditionPallets(after,queue);
-  const beforeAlloc=new Map(finishedAllocation(before).map(a=>[a.productId,a]));
-  const afterAlloc=new Map(finishedAllocation(after).map(a=>[a.productId,a]));
-  // Dispatch can consume contract stock during the same hour in which it is made.
-  const dispatched=new Map<string,number>();
-  for(const flow of raw.flows)if(flow.kind==='entrega')dispatched.set(flow.itemId,(dispatched.get(flow.itemId)??0)+flow.qty);
-  const reservedProduction=new Map<string,number>();
+  // Resolve splits by actual lot and owner. A contract may reserve an older
+  // counter lot without producing anything in this hour.
+  const old=allocateFinishedLots(before);
+  const additions=allocateFinishedLots(after).filter(l=>l.contractId).map(l=>{
+    const held=old.find(o=>o.id===l.id&&o.contractId===l.contractId)?.qty??0;
+    return {...l,qty:Math.max(0,l.qty-held)};
+  });
   for(const flow of raw.flows){
     if(flow.kind==='producao'){
-      const needed=reservedProduction.get(flow.itemId)??Math.max(0,(afterAlloc.get(flow.itemId)?.contract??0)+(dispatched.get(flow.itemId)??0)-(beforeAlloc.get(flow.itemId)?.contract??0));
-      const contract=Math.min(flow.qty,needed),counter=flow.qty-contract;
-      reservedProduction.set(flow.itemId,needed-contract);
-      for(const [style,qty] of [['contrato',contract],['balcao',counter]] as const){
-        if(qty<=0)continue;
-        const to=palletForLot(afterPositions,style,flow.itemId,flow.lotId)?.point??FINISHED_ZONES[style];
-        flows.push({...flow,id:`${flow.id}:${style}`,qty,to,waypoints:[flow.from,[flow.from[0],7],...palletApproach(to,afterCrossAisle)],cargo:style,color:style==='contrato'?'#548ddd':'#cbab75'});
+      let remaining=flow.qty;
+      for(const lot of additions.filter(l=>l.id===flow.lotId&&l.qty>0)){
+        const qty=Math.min(remaining,lot.qty);
+        if(!qty)break;
+        const to=palletForLot(afterPositions,'contrato',flow.itemId,lot.id,lot.contractId)?.point??DOCKS[2].staging;
+        flows.push({...flow,id:flow.id+':'+lot.contractId,contractId:lot.contractId,qty,to,waypoints:[flow.from,[flow.from[0],7],...palletApproach(to,afterCrossAisle)],cargo:'contrato',color:'#548ddd'});
+        lot.qty-=qty;remaining-=qty;
+      }
+      if(remaining>0){
+        const to=palletForLot(afterPositions,'balcao',flow.itemId,flow.lotId)?.point??FINISHED_ZONES.balcao;
+        flows.push({...flow,qty:remaining,to,waypoints:[flow.from,[flow.from[0],7],...palletApproach(to,afterCrossAisle)],cargo:'balcao',color:'#cbab75'});
       }
     }else if(flow.kind==='venda'){
-      const from=palletForLot(beforePositions,'balcao',flow.itemId,flow.lotId)?.point??flow.from;
+      const from=palletForLot(beforePositions,'balcao',flow.itemId,flow.lotId)?.point
+        ??flows.find(l=>l.kind==='producao'&&l.lotId===flow.lotId&&l.cargo==='balcao')?.to??flow.from;
       if(open)flows.push({...flow,from,stage:'saida',to:DOCKS[3].street,waypoints:dockExitPath(3,from,beforeCrossAisle)});
       else{
         const to=palletForLot(afterPositions,'aguardo',flow.itemId,flow.lotId)?.point??DOCKS[3].staging;
         flows.push({...flow,from,stage:'aguardando',to,waypoints:palletTransferPath(from,to,beforeCrossAisle,afterCrossAisle)});
       }
     }else if(flow.kind==='entrega'){
-      const from=palletForLot(beforePositions,'contrato',flow.itemId,flow.lotId)?.point??flow.from;
+      const from=palletForLot(beforePositions,'contrato',flow.itemId,flow.lotId,flow.contractId)?.point??DOCKS[2].staging;
       flows.push({...flow,from,waypoints:dockExitPath(2,from,beforeCrossAisle)});
-    }else flows.push(flow);
+    }else flows.push({...flow});
+  }
+  // Only a completed staging job can move reserved lots away from the racks.
+  for(const task of after.movement?.done??[]){
+    if(task.job!=='reserva')continue;
+    const loaded=after.shipments.find(sh=>sh.departedAtHour===after.hour&&sh.contractId===task.key);
+    const lots=loaded?.lots??allocateFinishedLots(after).filter(l=>l.contractId===task.key);
+    for(const l of lots){
+      const from=palletForLot(beforePositions,'contrato',l.productId,l.id,task.key)?.point
+        ??palletForLot(beforePositions,'balcao',l.productId,l.id)?.point;
+      const to=palletForLot(afterPositions,'contrato',l.productId,l.id,task.key)?.point??DOCKS[2].staging;
+      if(from)flows.push({id:after.hour+':reserve:'+l.id+':'+task.key,kind:'reserva',label:'Reserva · '+task.label,itemId:l.productId,lotId:l.id,contractId:task.key,qty:l.qty,unit:'un.',from,to,waypoints:palletTransferPath(from,to,beforeCrossAisle,afterCrossAisle),color:'#548ddd',cargo:'contrato',dock:2});
+      if(loaded){
+        const exit=flows.find(f=>f.kind==='entrega'&&f.contractId===task.key&&f.lotId===l.id);
+        if(exit){exit.from=to;exit.waypoints=dockExitPath(2,to,beforeCrossAisle);}
+      }
+    }
+  }
+  const order:Job[]=['recebimento','reserva','entrega','material','producao','venda','expedicao_balcao'];
+  flows.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));
+  for(const flow of flows){
+    const job=flow.kind==='venda'?'expedicao_balcao':flow.kind;
+    const task=after.movement?.done.find(t=>t.job===job&&t.key===(flow.taskKey??flow.contractId??flow.itemId));
+    const legacy=flow.kind==='expedicao_balcao'?after.employees.find(e=>roles.expedicao_balcao.includes(e.role)&&onDuty(after,e)):undefined;
+    flow.employeeId=task?.employeeId??legacy?.id;
+    flow.worker=task?.name??legacy?.name;
   }
   return {pending:queue,frame:{...raw,flows,pendingSales:queue,dispatchOpen:open}};
 }

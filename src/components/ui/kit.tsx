@@ -96,6 +96,7 @@ export function Bar({
 }
 
 export function Button({
+  type = 'button', className = '',
   children,
   onClick,
   disabled,
@@ -104,6 +105,7 @@ export function Button({
   size = 'md',
 }: {
   children: ReactNode;
+  type?: 'button'|'submit'; className?: string;
   onClick?: () => void;
   disabled?: boolean;
   variant?: 'primary' | 'ghost' | 'danger' | 'success';
@@ -119,11 +121,11 @@ export function Button({
   const sizes = { sm: 'px-2.5 py-1 text-xs', md: 'px-3.5 py-1.5 text-sm' };
   return (
     <button
-      type="button"
+      type={type}
       title={title}
       onClick={onClick}
       disabled={disabled}
-      className={`rounded-md font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${variants[variant]} ${sizes[size]}`}
+      className={`rounded-md font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${variants[variant]} ${sizes[size]} ${className}`}
     >
       {children}
     </button>

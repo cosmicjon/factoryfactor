@@ -12,6 +12,7 @@ import type { GameAction } from './reducer';
 import type { GameState, ViewId } from './types';
 
 export interface GameContextValue {
+  clock: import('./hour-clock').HourClock;
   state: GameState;
   dispatch: (action: GameAction) => void;
   view: ViewId;

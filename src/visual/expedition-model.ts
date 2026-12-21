@@ -1,3 +1,4 @@
+import {staged} from '../game/movement';
 import { floorPlan, RACK_STREET_X } from './plant-layout';
 import { RACK_LEVELS } from '../game/storage-expansion';
 import type { GameState } from '../game/types';
@@ -44,10 +45,13 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
   const lots=expeditionLots(state,pending),positions:PalletPosition[]=[];
   const bays=expeditionBays(state),claimed=new Set<string>();
   if(!bays.length)return positions;
-  const groups=(['aguardo','contrato','balcao'] as ExpeditionZone[]).map(zone=>{
-    const selected=lots.filter(l=>l.zone===zone),target=zone==='aguardo'?[23,5]:zone==='contrato'?[23,-6]:[1,-5];
-    const ordered=[...bays].sort((a,b)=>
-      (zone==='balcao'?Number(Boolean(b.rackId))-Number(Boolean(a.rackId)):0)||
+  const groups=(['contrato','aguardo','reservado','balcao'] as const).map(area=>{
+    const zone=area==='reservado'?'contrato':area;
+    const selected=lots.filter(l=>l.zone===zone&&(zone!=='contrato'||
+      (area==='contrato')===Boolean(l.contractId&&staged(state,l.contractId))));
+    const target=area==='aguardo'?[23,5]:area==='contrato'?[23,-6]:[1,-5];
+    const ordered=bays.filter(b=>area!=='contrato'||(!b.rackId&&b.point[0]>=12&&b.point[1]<0)).sort((a,b)=>
+      (area==='balcao'||area==='reservado'?Number(Boolean(b.rackId))-Number(Boolean(a.rackId)):0)||
       Math.hypot(a.point[0]-target[0],a.point[1]-target[1])-Math.hypot(b.point[0]-target[0],b.point[1]-target[1]));
     return {zone,lots:selected,need:selected.reduce((n,l)=>n+l.pallets,0),capacity:0,bays:[] as PalletBay[],ordered};
   }).filter(group=>group.lots.length);
@@ -62,7 +66,8 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
   groups.forEach(assign);
   while(claimed.size<bays.length){
     const next=groups.filter(g=>g.capacity<g.need).sort((a,b)=>a.capacity/a.need-b.capacity/b.need)[0];
-    if(!next||!assign(next))break;
+    if(!next)break;
+    if(!assign(next))next.need=next.capacity;
   }
   for(const group of groups){
     const {zone,lots:selected}=group;
@@ -89,7 +94,7 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
 }
 
 /** Includes the exact manifest of a condensed rack when locating a movement. */
-export function palletForLot(positions:readonly PalletPosition[],zone:ExpeditionZone,productId:string,lotId?:string):PalletPosition|undefined{
-  return positions.find(p=>p.lot.zone===zone&&(p.overflowLots??[p.lot]).some(l=>l.productId===productId&&(!lotId||l.id===lotId)));
+export function palletForLot(positions:readonly PalletPosition[],zone:ExpeditionZone,productId:string,lotId?:string,contractId?:string):PalletPosition|undefined{
+  return positions.find(p=>p.lot.zone===zone&&(p.overflowLots??[p.lot]).some(l=>l.productId===productId&&(!lotId||l.id===lotId)&&(!contractId||l.contractId===contractId)));
 }
-export const lotName=(lot:Pick<FinishedLot,'id'|'source'|'orderId'|'createdHour'>)=>lot.source==='ordem'?`Lote ${lot.orderId}`:lot.source==='automatico'?`Automático · dia ${Math.floor(lot.createdHour/24)+1}`:'Saldo anterior';
+export const lotName=(lot:Pick<FinishedLot,'id'|'source'|'orderId'|'createdHour'>)=>lot.source==='mercado'?'Compra · '+lot.id:lot.source==='ordem'?`Lote ${lot.orderId}`:lot.source==='automatico'?`Automático · dia ${Math.floor(lot.createdHour/24)+1}`:'Saldo anterior';

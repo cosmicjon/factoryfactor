@@ -39,19 +39,23 @@ export class MetricsScene {
     mesh.material.map!.needsUpdate = true;
   }
   private addQuantity(card: QuantityCard) {
-    const canvas = document.createElement('canvas'), height = 74 + card.lines.length * 29;
-    canvas.width = 304; canvas.height = height * 2;
+    // Compact status markers preserve all quantities, but leave the physical
+    // pallets, workers and machines visible in the overview.
+    const canvas = document.createElement('canvas');
+    const width = 144, height = 26 + card.lines.length * 15;
+    canvas.width = width * 2; canvas.height = height * 2;
     const ctx = canvas.getContext('2d')!; ctx.scale(2, 2);
-    ctx.fillStyle = '#fbfdff'; ctx.beginPath(); ctx.roundRect(1, 1, 150, height - 2, 12); ctx.fill();
-    ctx.strokeStyle = card.color; ctx.lineWidth = 2; ctx.stroke(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = card.color; ctx.font = '700 13px sans-serif'; ctx.fillText(card.title, 76, 21);
-    ctx.fillStyle = '#183f51'; ctx.font = '700 25px sans-serif';
-    card.lines.forEach((line, index) => ctx.fillText(line, 76, 49 + index * 29, 138));
-    ctx.fillStyle = '#526e7b'; ctx.font = '500 12px sans-serif'; ctx.fillText(card.caption, 76, height - 18);
+    ctx.shadowColor = 'rgba(45,65,61,.20)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#fafcf9';ctx.beginPath();ctx.roundRect(3,2,width-6,height-5,6);ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = card.color;ctx.beginPath();ctx.roundRect(9,9,5,height-20,2);ctx.fill();
+    ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='650 10px system-ui,sans-serif';ctx.fillText(card.title,20,12,width-26);
+    ctx.fillStyle='#283d3d';ctx.font='650 13px system-ui,sans-serif';
+    card.lines.forEach((line,index)=>{ctx.font=card.lines.length===1?'650 11px system-ui,sans-serif':'650 13px system-ui,sans-serif';ctx.fillText(card.lines.length===1?line+' · '+card.caption:line,20,25+index*15,width-26);});
     const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false }));
     sprite.position.set(...card.position); sprite.renderOrder = 6;
-    sprite.userData = { quantityBadge: true, spriteCanvas: canvas, pixelWidth: 94, pixelHeight: height * 94 / 152, detail: false };
+    sprite.userData = { quantityBadge:true,spriteCanvas:canvas,pixelWidth:width,pixelHeight:height,detail:false };
     this.quantities.add(sprite);
   }
   private clearQuantities() {

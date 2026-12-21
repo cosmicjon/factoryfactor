@@ -8,13 +8,13 @@ export class CanvasSceneRenderer {
  dispose(){}
  render(scene:THREE.Scene,camera:THREE.Camera){
   const time=performance.now();if(time-this.last<65)return;this.last=time;
-  const ctx=this.ctx,w=this.width,h=this.height;ctx.fillStyle=(scene.background as THREE.Color)?.getStyle()??'#c2d5df';ctx.fillRect(0,0,w,h);
+  const ctx=this.ctx,w=this.width,h=this.height;ctx.fillStyle=(scene.background as THREE.Color)?.getStyle()??'#e5e8e4';ctx.fillRect(0,0,w,h);
   scene.updateMatrixWorld();camera.updateMatrixWorld();
   const view=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   type Paint={points:number[];depth:number;layer:number;elevation?:number;color?:string;canvas?:HTMLCanvasElement};
-  const polygons:Paint[]=[];const labels:{sprite:THREE.Sprite;p:THREE.Vector3}[]=[];
+  const polygons:Paint[]=[];const shadows:number[][]=[];const labels:{sprite:THREE.Sprite;p:THREE.Vector3}[]=[];
   const p1=new THREE.Vector3(),p2=new THREE.Vector3(),p3=new THREE.Vector3(),normal=new THREE.Vector3(),edge=new THREE.Vector3();
-  const light=new THREE.Vector3(-.4,.9,.3).normalize();
+  const light=new THREE.Vector3(-.4,.9,-.3).normalize();
   scene.traverseVisible(o=>{
    if(o instanceof THREE.Sprite){labels.push({sprite:o,p:new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(view)});return;}
    if(!(o instanceof THREE.Mesh)||Array.isArray(o.material)||!o.material.visible)return;
@@ -31,7 +31,10 @@ export class CanvasSceneRenderer {
    for(let i=0;i<count;i+=3){
     p1.copy(transformed[ix?ix.getX(i):i]);p2.copy(transformed[ix?ix.getX(i+1):i+1]);p3.copy(transformed[ix?ix.getX(i+2):i+2]);
     const elevation=Math.max(p1.y,p2.y,p3.y),layer=elevation<=.081?0:2;
-    normal.subVectors(p2,p1).cross(edge.subVectors(p3,p1)).normalize();const shade=.65+Math.max(0,normal.dot(light))*.35;
+    normal.subVectors(p2,p1).cross(edge.subVectors(p3,p1)).normalize();const shade=.62+Math.max(0,normal.dot(light))*.38;
+    // Project upward-facing surfaces onto the concrete using the same sun
+    // direction as WebGL. The union is filled once to avoid stacked opacity.
+    if(elevation>.25&&normal.y>.3){const shadow=[p1,p2,p3].map(v=>new THREE.Vector3(v.x+v.y*.55,.035,v.z+v.y*.45).applyMatrix4(view));shadows.push(shadow.flatMap(p=>[(p.x+1)*w/2,(1-p.y)*h/2]));}
     p1.applyMatrix4(view);p2.applyMatrix4(view);p3.applyMatrix4(view);
     if(p1.z< -1||p1.z>1)continue;
     // Match WebGL face culling. Hidden undersides otherwise paint large dark
@@ -44,7 +47,10 @@ export class CanvasSceneRenderer {
   });
   // Floor charts are painted after ground triangles and before people/objects.
   // Orthographic projection maps each chart to a parallelogram, including rotation.
-  polygons.sort((a,b)=>a.layer-b.layer||(a.layer===0?(a.elevation??0)-(b.elevation??0):0)||b.depth-a.depth);for(const poly of polygons){const p=poly.points;
+  polygons.sort((a,b)=>a.layer-b.layer||(a.layer===0?(a.elevation??0)-(b.elevation??0):0)||b.depth-a.depth);
+  let shadowsDrawn=false;
+  for(const poly of polygons){const p=poly.points;
+   if(poly.layer===2&&!shadowsDrawn){shadowsDrawn=true;ctx.save();ctx.fillStyle='rgba(50,65,65,.18)';ctx.beginPath();for(const p of shadows){ctx.moveTo(p[0],p[1]);ctx.lineTo(p[2],p[3]);ctx.lineTo(p[4],p[5]);ctx.closePath();}ctx.fill();ctx.restore();}
    if(poly.canvas){const source=poly.canvas;ctx.save();ctx.transform((p[2]-p[0])/source.width,(p[3]-p[1])/source.width,(p[4]-p[0])/source.height,(p[5]-p[1])/source.height,p[0],p[1]);ctx.drawImage(source,0,0);ctx.restore();continue;}
    ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(p[2],p[3]);ctx.lineTo(p[4],p[5]);ctx.closePath();ctx.fillStyle=poly.color!;ctx.fill();}
   for(const {sprite,p}of labels){if(p.z<-1||p.z>1)continue;const x=(p.x+1)*w/2+(sprite.userData.screenOffsetX??0),y=(1-p.y)*h/2+(sprite.userData.screenOffsetY??0);

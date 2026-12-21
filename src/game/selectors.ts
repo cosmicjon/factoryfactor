@@ -1,3 +1,4 @@
+import {needsDispatch} from './finished-goods';
 // Funções derivadas. A interface nunca calcula nada por conta própria:
 // pergunta aqui e mostra o resultado.
 
@@ -321,6 +322,10 @@ export const stockQty = (state: GameState, itemId: string): number =>
 export const finishedTotal = (state: GameState): number =>
   Object.values(state.finishedGoods).reduce((s, q) => s + q, 0);
 
+export function availableCash(state:GameState):number {
+  return state.cash - (state.escrow?.entries ?? []).reduce((n,e)=>n+e.cash,0);
+}
+
 export function storageUsed(state: GameState): number {
   const raw = state.stock.reduce((s, line) => s + line.qty * itemModel(line.itemId).volume, 0);
   return raw + finishedTotal(state) * 0.8;
@@ -557,7 +562,7 @@ export const formatInt = (value: number): string =>
   value.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 
 export function expectedCounterSales(state:GameState):number {
-  const share=state.contracts.some(c=>c.status==='ativo')?1-state.strategy.contractShare:1;
-  const exclusive=new Set(state.contracts.filter(c=>c.status==='ativo'&&c.kind==='exclusivo').map(c=>c.productId));
+  const share=state.contracts.some(c=>needsDispatch(state,c))?1-state.strategy.contractShare:1;
+  const exclusive=new Set(state.contracts.filter(c=>needsDispatch(state,c)&&c.kind==='exclusivo').map(c=>c.productId));
   return activeProducts(state).filter(p=>!exclusive.has(p.id)).reduce((sum,p)=>sum+demandFor(state,p),0)*(18.5/24)*share;
 }

@@ -1,3 +1,4 @@
+import {worker} from './crew';
 // Mounted React lifecycle test. Uses react-test-renderer 18.3.1 as an optional
 // development dependency; no WebGL/browser or visual review is performed.
 import assert from 'node:assert/strict';
@@ -15,8 +16,8 @@ let failNextWrite: string | null = null, writes = 0;
 const timers = new Map<number, { callback: () => void; ms: number }>();
 let timerId = 0;
 class TestWindow extends EventTarget {
-  setInterval(callback: () => void, ms: number) { const id = ++timerId; timers.set(id, { callback, ms }); return id; }
-  clearInterval(id: number) { timers.delete(id); }
+  setTimeout(callback: () => void, ms: number) { const id = ++timerId; timers.set(id, { callback, ms }); return id; }
+  clearTimeout(id: number) { timers.delete(id); }
 }
 class TestDocument extends EventTarget {
   hidden = false;
@@ -56,7 +57,7 @@ async function run() {
   assert.equal(state().paused, true);
   assert.equal(timers.size, 0);
   await click(app.root.findByProps({ 'aria-label': 'Retomar relógio' }));
-  assert.equal([...timers.values()][0].ms, 6000);
+  assert.equal([...timers.values()][0].ms, 16000);
   await tickOnce();
   const running = state();
   await menu();
@@ -70,7 +71,7 @@ async function run() {
   await click(button('Voltar ao menu'));
   await click(button('Continue'));
   assert.deepEqual(state(), running, 'Continue preserves the original state and chosen pause/speed');
-  assert.equal([...timers.values()][0].ms, 6000, 'new-game speed preference must not affect an existing game');
+  assert.ok([...timers.values()][0].ms > 15000 && [...timers.values()][0].ms <= 16000, 'new-game speed preference must not affect an existing game');
   assert.equal(scene().props.command.type, 'top');
   assert.equal(scene().props.labels, false);
 
@@ -116,7 +117,7 @@ async function run() {
 
   // Continue an actual persisted night queue. The frame hook stays alive while
   // game UI is unmounted in menu/settings/exit, so its lots cannot vanish.
-  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, paused: false, finishedGoods: { 'sup-100': 80 } };
+  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, employees:[worker()], paused: false, spotDemandRemainders:{'sup-100':0.99}, finishedGoods: { 'sup-100': 80 } };
   const queue = [{ productId: 'sup-100', label: 'SUP-100', qty: 7.125, soldAtHour: 19 }];
   assert.equal(saveSession(night, queue), 'saved');
   await mount();
@@ -125,7 +126,8 @@ async function run() {
   assert.deepEqual(frame().pendingSales, queue);
   await tickOnce();
   const nightState = state(), nightFrame = frame();
-  assert.ok(nightFrame.pendingSales[0].qty > queue[0].qty);
+  assert.deepEqual(nightFrame.pendingSales,queue);
+  assert.ok(nightState.movement!.orders['sup-100']>0);
   await menu();
   assert.deepEqual(restoreFrame(readSession()!).pendingSales, nightFrame.pendingSales);
   await click(button('Continue'));

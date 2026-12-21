@@ -1,12 +1,15 @@
+import {availableCash} from './selectors';
+import {beginMoves,finishMoves,schedule,waitFor,manifest,staged} from './movement';
 // Motor da simulação. Uma chamada de `tick` = uma hora de jogo.
 // Função pura: recebe o estado, devolve um estado novo. Nada de DOM aqui.
 
-import { receiveFinished, withdrawFinished, counterStock, contractStock, syncFinishedLots } from './finished-goods';
+import { needsDispatch, migrateDispatches, receiveFinished, withdrawFinished, counterStock, contractStock, syncFinishedLots } from './finished-goods';
 import { overtimeActive, openOrders, orderNeed, creditOrders, requestOvertime } from './workforce';
 import { blueprint, productFromBlueprint } from './blueprints';
 import { DAYS_PER_MONTH, dateLabel } from './calendar';
 import { recordClientEvent } from './clients';
 import {
+  ITEM_MODELS,
   HOURS_PER_DAY,
   NIGHT_WAGE_MULTIPLIER,
   SPOT_FREIGHT_PER_UNIT,
@@ -111,11 +114,68 @@ const nextId = uid;
 
 // -------------------------------------------------------------- Utilitários
 
+type Shortage = {itemId:string;product:string;hour:number;arrival?:number};
+type Projection = {usage:Record<string,number>; risks:Shortage[]};
+const simulations=new WeakMap<GameState,Projection>();
+export const atHour=(hour:number)=>`D${dayOf(hour)} · ${String(hour%24).padStart(2,'0')}h`;
+
+// Run the same scheduling, fractional work and sales on a disposable copy.
+// Assume sufficient inputs for planned demand, but track real receipts separately.
+export function forecast(state:GameState){
+  const plan:Projection={usage:{},risks:[]};
+  const incoming=state.shipments.filter(s=>s.kind==='recebimento'&&s.status==='em_transito')
+    .sort((a,b)=>a.arrivesAtHour-b.arrivesAtHour);
+  const sim=structuredClone({...state,ledger:[],events:[],shipments:state.shipments.filter(s=>s.status==="em_transito"),history:[]});
+  simulations.set(sim,plan);
+  for(let i=1;i<=24;i++){
+    sim.hour++;
+    beginMoves(sim);
+    for(const s of sim.shipments){
+      if(s.status!=='em_transito'||s.arrivesAtHour>sim.hour)continue;
+      if(s.kind==='recebimento'&&!unload(sim,s))continue;
+      s.status='concluido';
+      if(s.kind==='entrega'){
+        const c=sim.contracts.find(c=>c.id===s.contractId);
+        if(c&&++c.deliveriesDone===c.deliveriesTotal)c.status='concluido';
+      }
+    }
+    processProduction(sim);
+    processSpotSales(sim);
+    applyStockLoss(sim);
+  }
+  return {...plan,incoming};
+}
+
+export function checkSupply(state:GameState){
+  const team=state.employees.filter(e=>e.role==='almoxarife'||e.role==='supervisor'||(e.role==='operador'&&e.station))
+    .map(e=>({name:e.name,score:e.skill*(1-e.fatigue/250)*(.8+e.morale/500)+Math.min(15,(dayOf(state.hour)-e.hiredDay)/3)}))
+    .sort((a,b)=>b.score-a.score)[0];
+  state.supplyNotices=[];
+  if(!team){state.supplyAlerts=[];return;}
+  const horizon=Math.min(24,4+Math.round(team.score/5));
+  const {risks}=forecast(state);
+  const previous=state.supplyAlerts??[];
+  state.supplyAlerts=[];
+  for(const r of risks){
+    const key=r.product+'/'+r.itemId;
+    if(!previous.includes(key)&&r.hour-state.hour>horizon)continue;
+    state.supplyAlerts.push(key);
+    const item=itemModel(r.itemId);
+    const timing=state.blockedInputs?.includes(item.name)
+      ? 'está com a linha bloqueada'
+      : `pode ter produção reduzida ou parar em ${atHour(r.hour)}`;
+    const message=`${team.name} · ${r.product} ${timing} por falta de ${item.name}. ${r.arrival?'Reposição em '+atHour(r.arrival):'Sem compra em trânsito'}.`;
+    state.supplyNotices.push(message);
+    if(!previous.includes(key))pushEvent(state,message,'alerta');
+  }
+}
+
 export function pushEvent(
   state: GameState,
   message: string,
   tone: EventTone = 'info',
 ): void {
+  if(simulations.has(state))return;
   const event: GameEvent = {
     id: nextId('ev'),
     day: dayOf(state.hour),
@@ -133,6 +193,7 @@ export function post(
   amount: number,
   flow: LedgerFlow = 'ambos',
 ): void {
+  if(simulations.has(state))return;
   if (Math.abs(amount) < 0.005) return;
   // `resultado` é lançamento sem dinheiro: o caixa já foi mexido antes.
   if (flow !== 'resultado') state.cash += amount;
@@ -217,21 +278,22 @@ export function orderStock(
   auto = false,
 ): boolean {
   const model = itemModel(itemId);
+  if(!ITEM_MODELS.some(item=>item.itemId===itemId))return false;
   const units = Math.max(1, Math.round(qty));
   const cost = units * model.unitCost;
 
   if (!Number.isFinite(qty) || qty <= 0) return false;
-  if (auto && state.cash - cost < (state.autoReorderCashFloor ?? 5000)) {
+  if (auto && availableCash(state) - cost < (state.autoReorderCashFloor ?? 5000)) {
     if (!state.events.some(e=>e.hour===state.hour&&e.message.includes(`Reserva de caixa: ${model.name}`)))
       pushEvent(state, `Reserva de caixa: ${model.name} não foi reposto. O pedido custa ${formatBRL(cost)} e deve restar ${formatBRL(state.autoReorderCashFloor ?? 5000)}.`, 'alerta');
     return false;
   }
-  if (state.cash < cost) {
+  if (availableCash(state) < cost) {
     pushEvent(
       state,
       auto
-        ? `Reposição automática de ${model.name} não saiu: faltam ${(cost - state.cash).toFixed(2)} no caixa.`
-        : `Caixa insuficiente para pedir ${model.name}: faltam ${(cost - state.cash).toFixed(2)}.`,
+        ? `Reposição automática de ${model.name} não saiu: faltam ${(cost - availableCash(state)).toFixed(2)} no caixa.`
+        : `Caixa insuficiente para pedir ${model.name}: faltam ${(cost - availableCash(state)).toFixed(2)}.`,
       'erro',
     );
     return false;
@@ -242,7 +304,7 @@ export function orderStock(
   // no galpão — e a carga chegava para um depósito lotado.
   const aCaminho = state.shipments
     .filter((s) => s.kind === 'recebimento' && s.status === 'em_transito')
-    .reduce((sum, s) => sum + s.qty * itemModel(s.itemId).volume, 0);
+    .reduce((sum, s) => sum + s.qty * (s.itemId.startsWith('bem:') ? 0.8 : itemModel(s.itemId).volume), 0);
 
   if (storageUsed(state) + aCaminho + units * model.volume > storageCapacity(state)) {
     pushEvent(
@@ -344,12 +406,12 @@ export function serviceEquipment(state: GameState, equipmentId: string, actor?: 
   // Conserto custa o dobro; sem lubrificante no depósito há sobretaxa.
   const cost = model.maintenanceCost * (corrective ? 2 : 1) * (hasLubricant ? 1 : 1.35);
 
-  if (state.cash < cost) {
+  if (availableCash(state) < cost) {
     pushEvent(
       state,
       actor
-        ? `${actor} queria revisar ${model.name}, mas faltam ${(cost - state.cash).toFixed(2)} no caixa.`
-        : `Caixa insuficiente para a revisão: faltam ${(cost - state.cash).toFixed(2)}.`,
+        ? `${actor} queria revisar ${model.name}, mas faltam ${(cost - availableCash(state)).toFixed(2)} no caixa.`
+        : `Caixa insuficiente para a revisão: faltam ${(cost - availableCash(state)).toFixed(2)}.`,
       'erro',
     );
     return false;
@@ -378,11 +440,11 @@ export function replaceTool(state: GameState, toolId: string, actor?: string): b
   const old = state.tools.find((t) => t.id === toolId);
   if (!old) return false;
   const model = toolModel(old.modelId);
-  if (state.cash < model.price) {
+  if (availableCash(state) < model.price) {
     if (!actor) {
       pushEvent(
         state,
-        `Caixa insuficiente para repor ${model.name}: faltam ${(model.price - state.cash).toFixed(2)}.`,
+        `Caixa insuficiente para repor ${model.name}: faltam ${(model.price - availableCash(state)).toFixed(2)}.`,
         'erro',
       );
     }
@@ -411,11 +473,11 @@ export function hireCandidate(state: GameState, candidateId: string, actor?: str
   const candidate = state.candidates.find((c) => c.id === candidateId);
   if (!candidate) return false;
   const role = roleModel(candidate.role);
-  if (state.cash < role.hiringCost) {
+  if (availableCash(state) < role.hiringCost) {
     if (!actor) {
       pushEvent(
         state,
-        `Caixa insuficiente para contratar ${candidate.name}: faltam ${(role.hiringCost - state.cash).toFixed(2)}.`,
+        `Caixa insuficiente para contratar ${candidate.name}: faltam ${(role.hiringCost - availableCash(state)).toFixed(2)}.`,
         'erro',
       );
     }
@@ -609,11 +671,11 @@ export function settleLoan(state: GameState, loanId: string): boolean {
   if (!loan || loan.status === 'quitado') return false;
 
   const payoff = loan.outstanding;
-  if (state.cash < payoff) {
+  if (availableCash(state) < payoff) {
     pushEvent(
       state,
       `Quitar ${loan.lender} custa ${formatBRL(payoff)} à vista e faltam ` +
-        `${formatBRL(payoff - state.cash)} no caixa.`,
+        `${formatBRL(payoff - availableCash(state))} no caixa.`,
       'erro',
     );
     return false;
@@ -725,11 +787,11 @@ export function rentProperty(state: GameState, propertyId: string): boolean {
   const model = propertyModel(propertyId);
   const caucao = rentDeposit(model);
 
-  if (state.cash < caucao) {
+  if (availableCash(state) < caucao) {
     pushEvent(
       state,
       `A caução de ${model.name} é de ${formatBRL(caucao)} (um mês adiantado) e faltam ` +
-        `${formatBRL(caucao - state.cash)} no caixa.`,
+        `${formatBRL(caucao - availableCash(state))} no caixa.`,
       'erro',
     );
     return false;
@@ -751,11 +813,11 @@ export function buyProperty(state: GameState, propertyId: string): boolean {
   if (!propertyAvailable(state, propertyId)) return false;
   const model = propertyModel(propertyId);
 
-  if (state.cash < model.price) {
+  if (availableCash(state) < model.price) {
     pushEvent(
       state,
       `${model.name} custa ${formatBRL(model.price)} à vista e faltam ` +
-        `${formatBRL(model.price - state.cash)} no caixa.`,
+        `${formatBRL(model.price - availableCash(state))} no caixa.`,
       'erro',
     );
     return false;
@@ -794,11 +856,11 @@ export function financePropertyPurchase(
 
   const model = propertyModel(propertyId);
   const entrada = downPaymentFor(model);
-  if (state.cash < entrada) {
+  if (availableCash(state) < entrada) {
     pushEvent(
       state,
       `A entrada de ${model.name} é de ${formatBRL(entrada)} (${(DOWN_PAYMENT * 100).toFixed(0)}% do valor) ` +
-        `e faltam ${formatBRL(entrada - state.cash)} no caixa.`,
+        `e faltam ${formatBRL(entrada - availableCash(state))} no caixa.`,
       'erro',
     );
     return false;
@@ -859,14 +921,38 @@ export function releaseProperty(state: GameState, unitId: string): boolean {
 
 // -------------------------------------------------------------- Recebimentos
 
+// Forecast and live receipts must pass the same capacity and staffing checks.
+function unload(state:GameState, shipment:Shipment){
+  const {itemId,qty}=shipment;
+  const product=itemId.startsWith('bem:')?state.products.find(p=>p.id===itemId.slice(4)):undefined;
+  const material=ITEM_MODELS.find(i=>i.itemId===itemId);
+  const task={job:'recebimento' as const,key:shipment.id,label:product?.name??material?.name??itemId,unit:material?.unit??'un.',qty};
+  if((!product&&!material)||!Number.isFinite(qty)||qty<=0||(product&&!Number.isSafeInteger(qty))){
+    waitFor(state,task,'Carga inválida');return false;
+  }
+  if(storageUsed(state)+qty*(material?.volume??0.8)>storageCapacity(state)+1e-8){
+    waitFor(state,task,'Aguarda espaço para descarga');return false;
+  }
+  if(!schedule(state,[task]))return false;
+  if(product){
+    syncFinishedLots(state);
+    const quality=shipment.quality??state.finishedQuality;
+    const previous=finishedTotal(state);
+    state.finishedQuality=(previous*state.finishedQuality+qty*quality)/(previous+qty);
+    state.finishedLots!.push({id:'MP-'+shipment.id,source:'mercado',productId:product.id,createdHour:state.hour,qty,quality});
+    state.finishedGoods[product.id]=(state.finishedGoods[product.id]??0)+qty;
+  }else receiveStock(state,itemId,qty,shipment.value/qty);
+  return {name:task.label,unit:material?.unit??'un.'};
+}
+
 function processShipments(state: GameState): void {
   for (const shipment of state.shipments) {
     if (shipment.status !== 'em_transito') continue;
     if (state.hour < shipment.arrivesAtHour) continue;
 
     if (shipment.kind === 'recebimento') {
-      const model = itemModel(shipment.itemId);
-      receiveStock(state, shipment.itemId, shipment.qty, shipment.value / shipment.qty);
+      const model=unload(state,shipment);
+      if(!model)continue;
       shipment.status = 'concluido';
       pushEvent(
         state,
@@ -920,6 +1006,18 @@ function processShipments(state: GameState): void {
         post(state, 'contrato', `Entrega concluída — ${shipment.description}`, value);
       }
       shipment.status = 'concluido';
+      if(contract&&shipment.pendingReceipt){
+        shipment.pendingReceipt=false;
+        contract.deliveriesDone++;
+        if(!shipment.dispatchedLate)state.deliveryRecord.onTime++;
+        if(contract.status==='ativo'&&contract.deliveriesDone===contract.deliveriesTotal){
+          contract.status='concluido';
+          state.contractsCompleted++;
+          recordClientEvent(state,contract.clientId,{contractsDone:1});
+          state.reputation=clamp(state.reputation+1.2,0,100);
+          pushEvent(state,`Contrato com ${contract.client} cumprido.`,'sucesso');
+        }
+      }
       if (shipment.vehicleId) {
         const vehicle = state.vehicles.find((v) => v.id === shipment.vehicleId);
         if (vehicle) vehicle.status = 'disponivel';
@@ -942,6 +1040,11 @@ function processShipments(state: GameState): void {
 // -------------------------------------------------------------- Produção
 
 function processProduction(state: GameState): void {
+  const plan=simulations.get(state);
+  state.blockedInputs=[];
+  state.workingEquipment=[];
+  state.machineProducts={};
+  const capacityByMachine:{id:string;left:number;capacity:number;name:string}[]=[];
   const products = state.workforce?.mode === 'ordens' ? state.products.filter(p=>p.unlocked&&orderNeed(state,p.id)>0) : activeProducts(state);
 
 
@@ -994,7 +1097,7 @@ function processProduction(state: GameState): void {
       }
     }
 
-    if (eq.integrity < 20 && Math.random() < (20 - eq.integrity) / 380) {
+    if (!plan && eq.integrity < 20 && Math.random() < (20 - eq.integrity) / 380) {
       eq.status = 'quebrado';
       capacityBudget -= report.capacity;
       pushEvent(
@@ -1004,9 +1107,13 @@ function processProduction(state: GameState): void {
         'erro',
       );
     }
+    if(eq.status==='operando')capacityByMachine.push({id:eq.id,left:report.capacity,capacity:report.capacity,name:report.model.name});
   }
 
-  if (capacityBudget <= 0 || spaceLeft <= 0) return;
+  if (capacityBudget <= 0 || spaceLeft <= 0) {
+    for(const o of openOrders(state))waitFor(state,{job:'material',key:o.id,label:state.products.find(p=>p.id===o.productId)?.name??o.productId,qty:o.quantity-o.produced},spaceLeft<=0?'Sem espaço no estoque':'Aguarda máquina e operador em turno');
+    return;
+  }
 
   const quality = plantQuality(state);
   let produced = 0;
@@ -1028,7 +1135,7 @@ function processProduction(state: GameState): void {
   const hoje = dayOf(state.hour);
   const compromisso=new Map<string,number>(),urgency=new Map<string,number>();
   const free=Object.fromEntries(Object.entries(state.finishedGoods).map(([id,qty])=>[id,Math.floor(qty+1e-8)]));
-  for(const c of state.contracts.filter(c=>c.status==='ativo').sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id))){
+  for(const c of state.contracts.filter(c=>needsDispatch(state,c)).sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id))){
     const held=Math.min(c.unitsPerDelivery,free[c.productId]??0);
     free[c.productId]=(free[c.productId]??0)-held;
     const falta=Math.max(0,c.unitsPerDelivery-held),days=Math.max(1,c.nextDueDay-hoje);
@@ -1037,8 +1144,8 @@ function processProduction(state: GameState): void {
   }
   const demand=products.map(product=>{
     if(state.workforce?.mode==='ordens'){const qty=orderNeed(state,product.id);return {qty,priority:qty};}
-    const exclusive=state.contracts.some(c=>c.status==='ativo'&&c.kind==='exclusivo'&&c.productId===product.id);
-    const counterTarget=exclusive?0:demandFor(state,product)*(18.5/24)*(state.contracts.some(c=>c.status==='ativo')?1-state.strategy.contractShare:1);
+    const exclusive=state.contracts.some(c=>needsDispatch(state,c)&&c.kind==='exclusivo'&&c.productId===product.id);
+    const counterTarget=exclusive?0:demandFor(state,product)*(18.5/24)*(state.contracts.some(c=>needsDispatch(state,c))?1-state.strategy.contractShare:1);
     const counter=Math.max(0,Math.ceil(counterTarget)-counterStock(state,product.id));
     // Urgency affects scheduling priority, never the number of pieces requested.
     return {qty:counter+(compromisso.get(product.id)??0),priority:counter+(urgency.get(product.id)??0)*3};
@@ -1078,11 +1185,40 @@ function processProduction(state: GameState): void {
 
     const progress=state.productionRemainders ?? (state.productionRemainders={});
     const previousProgress=progress[product.id]??0;
-    const target=Math.max(0,Math.min(Math.floor(bySpace),Math.floor(byMaterial),Math.ceil(remaining[index])));
-    const work=Math.max(0,Math.min(byCapacity,target-previousProgress));
-    const complete=previousProgress+work;
-    const units=Math.min(target,Math.floor(complete+1e-8));
+    const target=Math.max(0,Math.min(Math.floor(bySpace),plan?Infinity:Math.floor(byMaterial),Math.ceil(remaining[index])));
+    let work=Math.max(0,Math.min(byCapacity,target-previousProgress));
+    let complete=previousProgress+work;
+    let units=Math.min(target,Math.floor(complete+1e-8));
+    if(work>0){
+      const machine=capacityByMachine.find(m=>m.left>1e-8);
+      // Shrink large batches until all movements fit the available crew.
+      const reserve=()=>{
+        const batch={key:product.id,label:product.name,qty:Math.max(1,units)};
+        const tasks:import('./movement').Task[]=[{...batch,job:'material'}];
+        if(units)tasks.push({...batch,job:'producao'});
+        return schedule(state,tasks,machine?.id);
+      };
+      while(!reserve()){
+        if(units<=1){work=0;break;}
+        units=Math.floor(units/2);
+        complete=units;
+        work=complete-previousProgress;
+      }
+      if(!work)continue;
+    }
     progress[product.id]=Math.max(0,complete-units);
+    // Attribute the pooled work budget in machine order without changing output.
+    let load=work*product.machineLoad;
+    for(const machine of capacityByMachine){
+      if(load<=1e-8)break;
+      if(machine.left<=1e-8)continue;
+      const used=Math.min(load,machine.left);
+      load-=used;
+      machine.left-=used;
+      state.movement!.cycles!.push({machine:machine.name+' · '+machine.id,product:product.name,minutes:60*used/machine.capacity});
+      const products=state.machineProducts[machine.id]??=[];
+      if(!products.includes(product.id))products.push(product.id);
+    }
     capacityBudget-=work*product.machineLoad;
     if (units < 0.000001) {
       // Só a primeira passada avisa: a segunda existe apenas para reaproveitar sobra.
@@ -1091,6 +1227,10 @@ function processProduction(state: GameState): void {
         const missing = product.bom
           .filter((l) => (state.stock.find((s) => s.itemId === l.itemId)?.qty ?? 0) < l.qty * saving)
           .map((l) => itemModel(l.itemId).name);
+        if(bySpace>=1){
+          state.blockedInputs.push(...missing);
+          waitFor(state,{job:'material',key:product.id,label:product.name,qty:Math.ceil(remaining[index])},'Falta '+missing.join(', '));
+        }
         if (missing.length > 0 && state.hour % 6 === 0) {
           pushEvent(
             state,
@@ -1114,6 +1254,13 @@ function processProduction(state: GameState): void {
     for (const line of product.bom) {
       const used = units * line.qty * saving;
       const held = state.stock.find((s) => s.itemId === line.itemId);
+      if(plan){
+        plan.usage[line.itemId]=(plan.usage[line.itemId]??0)+used;
+        if((held?.qty??0)+1e-8<used&&!plan.risks.some(r=>r.product===product.name&&r.itemId===line.itemId)){
+          const arrival=state.shipments.find(s=>s.kind==='recebimento'&&s.itemId===line.itemId&&s.arrivesAtHour>state.hour)?.arrivesAtHour;
+          plan.risks.push({itemId:line.itemId,product:product.name,hour:state.hour,arrival});
+        }
+      }
       consumedCost += used * (held ? held.avgCost : itemModel(line.itemId).unitCost);
       consumeStock(state, line.itemId, used);
     }
@@ -1133,6 +1280,8 @@ function processProduction(state: GameState): void {
     produced += units;
   }
 
+  state.workingEquipment=Object.keys(state.machineProducts);
+  if(state.blockedInputs.length&&!state.workingEquipment.length)state.shortageHours=(state.shortageHours??0)+1;
   state.today.produced += produced;
   state.totalProduced += produced;
 }
@@ -1143,36 +1292,46 @@ function processSpotSales(state: GameState): void {
   const dayShift = isDayShift(state.hour);
   // A demanda se concentra no horário comercial.
   const intensity = dayShift ? 1.5 : 0.25;
-  const hasContracts = state.contracts.some((c) => c.status === 'ativo');
+  const hasContracts = state.contracts.some(c=>needsDispatch(state,c));
   const spotShare = hasContracts ? 1 - state.strategy.contractShare : 1;
-  if (spotShare <= 0) return;
+  const orders=state.movement!.orders;
 
   // Exclusividade fecha o balcão daquele produto enquanto o contrato durar.
   const exclusive = new Set(exclusiveProductIds(state));
 
-  for (const product of activeProducts(state)) {
-    if (exclusive.has(product.id)) continue;
-    const stockUnits = finished(state, product.id);
-    if (stockUnits < 0.01) continue;
-
-    const disponivel = counterStock(state, product.id);
-    if (disponivel < 0.01) continue;
-
-    const daily = demandFor(state, product);
-    const hourly = (daily / HOURS_PER_DAY) * intensity * spotShare;
-    const carry=state.spotDemandRemainders ?? (state.spotDemandRemainders={});
-    const requested=hourly+(carry[product.id]??0);
-    const sold=Math.min(Math.floor(requested+1e-8),Math.floor(disponivel+1e-8));
-    // Carry only a subunit of demand; unmet full orders do not create a backlog.
-    carry[product.id]=requested-Math.floor(requested+1e-8);
-    if (sold < 0.01) continue;
-
+  const active=activeProducts(state);
+  for(const product of state.products){
+    const key=product.id;
+    const available=counterStock(state,key);
+    let requested=orders[key]??0;
+    if(active.includes(product)&&!exclusive.has(key)&&available>requested){
+      const carry=state.spotDemandRemainders??={};
+      const demand=demandFor(state,product)/HOURS_PER_DAY*intensity*spotShare+(carry[key]??0);
+      const whole=Math.floor(demand+1e-8);
+      carry[key]=demand-whole;
+      requested+=Math.min(whole,available-requested);
+    }
+    if(!requested)continue;
+    orders[key]=requested;
+    const sold=Math.min(requested,available,40);
+    const request={key,label:product.name,qty:requested};
+    if(!sold||exclusive.has(key)){
+      waitFor(state,{...request,job:'venda'},'Aguarda peças livres');
+      continue;
+    }
+    const batch={...request,qty:sold};
+    if(!schedule(state,[{...batch,job:'venda'},{...batch,job:'expedicao_balcao'}]))continue;
     const price = product.price * (1 - state.strategy.discount);
     const gross = sold * price;
-    const freight = state.vehicles.length > 0 ? 0 : sold * spotFreight(state);
+    const freight = state.vehicles.some(v=>v.status==='disponivel') ? 0 : sold * spotFreight(state);
 
     const lots=withdrawFinished(state,product.id,sold,'balcao');
     if(!lots.length)continue;
+    if(requested===sold)delete orders[key];
+    else {
+      orders[key]-=sold;
+      waitFor(state,{...request,qty:orders[key],job:'venda'},'Aguarda próximo lote');
+    }
     state.lastCounterLots ??= {hour:state.hour,lots:[]};
     state.lastCounterLots.lots.push(...lots);
     post(state, 'venda', `${product.sku} — mercado local (${sold.toFixed(0)} un.)`, gross);
@@ -1214,6 +1373,10 @@ function processHourlyCosts(state: GameState, overtimeCrew: string[] = []): void
   const storage = storageUsed(state) * STORAGE_COST_PER_POINT;
   post(state, 'armazenagem', 'Armazenagem', -storage);
 
+  applyStockLoss(state);
+}
+
+function applyStockLoss(state:GameState){
   // Perdas de estoque: o almoxarife corta a maior parte.
   const lossFactor = roleCount(state, 'almoxarife') > 0 ? 0.2 : 1;
   for (const line of state.stock) {
@@ -1230,17 +1393,25 @@ function processContracts(state: GameState): void {
   const today = dayOf(state.hour);
 
   for (const contract of [...state.contracts].sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id))) {
-    if (contract.status !== 'ativo') continue;
-    if (today < contract.nextDueDay) continue;
+    if (!needsDispatch(state,contract)) continue;
+    if (today+2 < contract.nextDueDay) continue;
 
     const model = contractKind(contract.kind);
     const available = contractStock(state, contract.productId, contract.id);
     const units = Math.ceil(contract.unitsPerDelivery);
 
-    if (available >= units) {
+    const task={key:contract.id,label:contract.client,qty:units,manifest:manifest(state,contract.id)};
+    const dock=state.movement!.staged;
+    if(available>=units&&!staged(state,contract.id)){
+      if(schedule(state,[{...task,job:'reserva'}]))dock[contract.id]=manifest(state,contract.id);
+    }
+    if(available<units)waitFor(state,{...task,job:'reserva',qty:units-available},'Aguarda produção');
+    if(today<contract.nextDueDay)continue;
+    if(available>=units&&staged(state,contract.id)&&schedule(state,[{...task,job:'entrega'}])){
       const lots=withdrawFinished(state,contract.productId,units,'contrato',contract.id);
       if(!lots.length)continue;
 
+      delete dock[contract.id];
       const vehicle = state.vehicles.find((v) => v.status === 'disponivel');
       const priorityHours =
         state.strategy.deliveryPriority === 'alta'
@@ -1260,6 +1431,7 @@ function processContracts(state: GameState): void {
       const shipment: Shipment = {
         id: nextId('shp'),
         kind: 'entrega',
+        pendingReceipt:true,
         description: `${units} un. para ${contract.client}`,
         itemId: contract.productId,
         qty: units,
@@ -1269,6 +1441,7 @@ function processContracts(state: GameState): void {
         contractId: contract.id,
         vehicleId: vehicle?.id ?? null,
         value,
+        dispatchedLate: contract.lateDays>0||today>contract.nextDueDay,
         quality: lots.reduce((n,l)=>n+l.qty*l.quality,0)/units,
         status: 'em_transito',
       };
@@ -1282,55 +1455,38 @@ function processContracts(state: GameState): void {
           -contract.unitsPerDelivery * spotFreight(state),
         );
 
-      contract.deliveriesDone += 1;
       contract.lateDays = 0;
       contract.nextDueDay = today + contract.intervalDays;
-      state.today.sold += units;
-      state.deliveryRecord.onTime += 1;
-
-      if (contract.deliveriesDone >= contract.deliveriesTotal) {
-        contract.status = 'concluido';
-        state.contractsCompleted += 1;
-        recordClientEvent(state, contract.clientId, { contractsDone: 1 });
-        state.reputation = clamp(state.reputation + 1.2, 0, 100);
-        pushEvent(
-          state,
-          `Contrato com ${contract.client} cumprido do começo ao fim. ` +
-            `${state.contractsCompleted} no histórico da fábrica.`,
-          'sucesso',
-        );
-      } else {
-        pushEvent(
-          state,
-          `Carga despachada para ${contract.client} (${contract.deliveriesDone} de ` +
-            `${contract.deliveriesTotal}). Chega em ${transit}h.`,
-          'info',
-        );
-      }
+      state.today.sold+=units; // Sales chart counts dispatches, delivery KPI counts receipts.
+      pushEvent(state, `Carga despachada para ${contract.client}. Chega em ${transit}h.`, 'info');
     } else {
+      // Give the scheduled crew the full due day, including the night shift.
+      if(today<=contract.nextDueDay||state.hour%24!==0)continue;
       // Atraso: multa do dia e mais um dia no contador. Antes o teste de
       // rompimento comparava com uma data recém-reescrita e nunca disparava —
       // um contrato impossível cobrava multa para sempre.
       contract.lateDays += 1;
-      state.deliveryRecord.late += 1;
+      if(contract.lateDays===1)state.deliveryRecord.late += 1;
       post(state, 'multa', `Multa por atraso — ${contract.client}`, -contract.penalty);
       // Golpe imediato pequeno: o peso do atraso está no fator de pontualidade,
       // que a reputação persegue no fechamento do dia. Cobrar os dois cheios
       // punia o mesmo erro duas vezes.
       state.reputation = clamp(state.reputation - 2, 0, 100);
-      contract.nextDueDay = today + 1;
+      contract.nextDueDay = today;
 
       const restam = model.lateTolerance - contract.lateDays;
       pushEvent(
         state,
-        `Entrega atrasada para ${contract.client}: faltaram ` +
-          `${(contract.unitsPerDelivery - available).toFixed(0)} peças prontas. ` +
+        `Entrega atrasada para ${contract.client}: ` +
+          (available>=units?'carga aguardando equipe. ':`faltaram ${units-available} peças prontas. `) +
           `Multa de ${formatBRL(contract.penalty)}.` +
           (restam > 0 ? ` Mais ${restam} dia(s) assim e ele rompe.` : ''),
         'erro',
       );
 
       if (contract.lateDays >= model.lateTolerance) {
+        delete dock[contract.id];
+        state.movement!.waiting=state.movement!.waiting.filter(t=>t.key!==contract.id);
         contract.status = 'rompido';
         state.deliveryRecord.broken += 1;
         recordClientEvent(state, contract.clientId, { contractsBroken: 1 });
@@ -1392,8 +1548,8 @@ function runHourlyDelegates(state: GameState): void {
   // 3) Turno da noite só quando há entrega apertada — e sai antes de esgotar a equipe.
   const teto = fatigueCeiling(chefe.skill);
   const apertado = state.contracts.some((c) => {
-    if (c.status !== 'ativo') return false;
-    const faltam = c.unitsPerDelivery - finished(state, c.productId);
+    if (!needsDispatch(state,c)) return false;
+    const faltam = c.unitsPerDelivery - contractStock(state,c.productId,c.id);
     return faltam > 0 && c.nextDueDay - dayOf(state.hour) <= 1;
   });
 
@@ -1454,7 +1610,7 @@ function runDailyDelegates(state: GameState): void {
         (state.stock.find((l) => l.itemId === itemId)?.qty ?? 0) + incomingQty(state, itemId);
       const falta = alvo - emCasa;
       if (falta <= porDia * 0.5) continue;
-      if (state.cash - falta * model.unitCost < reserva) continue;
+      if (availableCash(state) - falta * model.unitCost < reserva) continue;
 
       orderStock(state, itemId, falta, true);
     }
@@ -1541,7 +1697,7 @@ function runCommercialDesk(state: GameState): void {
   const reservado = clamp(state.strategy.contractShare, 0.2, 1);
   const disponivel = dailyOutputEstimate(state) * reservado;
   const comprometido = state.contracts
-    .filter((c) => c.status === 'ativo')
+    .filter(c=>needsDispatch(state,c))
     .reduce((sum, c) => sum + c.unitsPerDelivery / Math.max(1, c.intervalDays), 0);
   const teto = commitCeiling(rep.skill);
   if (disponivel <= 0 || comprometido / disponivel >= teto) return;
@@ -1995,6 +2151,7 @@ export function tick(previous: GameState): GameState {
   const state: GameState = structuredClone(previous);
   const dayBefore = dayOf(state.hour);
 
+  migrateDispatches(state);
   state.hour += 1;
   syncFinishedLots(state);
   state.lastCounterLots={hour:state.hour,lots:[]};
@@ -2002,20 +2159,23 @@ export function tick(previous: GameState): GameState {
   const earlyProduct=state.products.find(p=>p.id==='gab-200');
   if(earlyProduct&&!earlyProduct.unlocked){earlyProduct.requiresTotalProduced=150;earlyProduct.requiresQuality=72;earlyProduct.unlockHint='Produza 150 peças e mantenha acabamento médio de 72.';}
 
+  beginMoves(state);
   processShipments(state);
   runHourlyDelegates(state);
   const overtimeCrew=state.employees.filter(e=>e.role==='operador'&&state.equipment.some(eq=>eq.id===e.station&&eq.status==='operando'&&!eq.nightShift&&overtimeActive(state,eq))).map(e=>e.id);
+  processContracts(state);
   processProduction(state);
   processSpotSales(state);
   processHourlyCosts(state,overtimeCrew);
+  finishMoves(state);
   if(requestOvertime(state))pushEvent(state,'Supervisor/RH solicita horas extras para as ordens pendentes. Aprove ou recuse no aviso.','alerta');
 
   if (dayOf(state.hour) !== dayBefore) {
-    processContracts(state);
     processDailyClose(state);
     runDailyDelegates(state);
   }
 
+  checkSupply(state);
   // A falência é verificada de hora em hora, não só no fechamento do dia: antes
   // a tela de fim de jogo aparecia enquanto o relógio continuava andando, e a
   // fábrica seguia produzindo por trás do aviso.
@@ -2033,11 +2193,11 @@ export function tick(previous: GameState): GameState {
   const important=state.events.find(e=>!knownEvents.has(e.id)&&e.tone==='erro');
   const cashCritical=state.cash<(state.autoReorderCashFloor??5000)&&previous.cash>=(state.autoReorderCashFloor??5000);
   if((state.autoPauseImportant??true)&&(important||cashCritical)) {
-    state.paused=true;state.skipUntilHour=undefined;
+    state.paused=true;delete state.skipUntilHour;
     pushEvent(state,`Pausa automática: ${cashCritical?'o caixa caiu abaixo da reserva configurada.':important!.message}`,'alerta');
   }
   if(state.skipUntilHour!==undefined&&(state.hour>=state.skipUntilHour||state.paused)) {
-    state.skipUntilHour=undefined;state.paused=true;
+    delete state.skipUntilHour;state.paused=true;
   }
   return state;
 }

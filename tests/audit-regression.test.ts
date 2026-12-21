@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {createInitialState} from '../src/game/initialState';
+import {reducer} from '../src/game/reducer';
+import {tick,orderStock} from '../src/game/engine';
+import {availableCash,storageUsed,storageCapacity} from '../src/game/selectors';
+import {beginMoves,schedule} from '../src/game/movement';
+import {receiveFinished} from '../src/game/finished-goods';
+import {observeHour} from '../src/visual/model';
+import {worker} from './crew';
+
+function factory(){
+  const s=createInitialState();
+  s.tutorialCompleted=s.persistenceEnabled=true;
+  s.paused=s.autoPauseImportant=false;
+  s.employees=[worker()];
+  return s;
+}
+
+let s=factory();
+assert(!orderStock(s,'nao-existe',5));
+assert(orderStock(s,'aco-1020',871));
+s=reducer(s,{type:'FIRE',employeeId:'almoxarife'});
+s.employees.push(worker('operador'));
+while(s.hour<33)s=tick(s);
+assert.equal(s.shipments[0].status,'em_transito');
+assert(storageUsed(s)<storageCapacity(s));
+assert(s.movement?.waiting.some(t=>t.reason.includes('espaço')));
+s.storageExpansion=300;
+s=reducer(s,{type:'SET_FORKLIFT',kind:'gas',enabled:false});
+s=tick(s);
+assert.equal(s.shipments[0].status,'em_transito');
+s=reducer(s,{type:'SET_FORKLIFT',kind:'gas',enabled:true});
+s=tick(s);
+assert.equal(s.shipments[0].status,'concluido');
+assert(storageUsed(s)<=storageCapacity(s));
+assert.equal(tick(s).movement?.done.filter(t=>t.job==='recebimento').length,0);
+
+s=factory();
+s=reducer(s,{type:'SET_FORKLIFT',kind:'electric',enabled:false});
+beginMoves(s);
+const batch={key:'sup-100',label:'Suporte',qty:10};
+assert(!schedule(s,[{...batch,job:'material'},{...batch,job:'producao'}]));
+assert.equal(s.movement!.done.length,0);
+s=reducer(s,{type:'SET_FORKLIFT',kind:'electric',enabled:true});
+assert(schedule(s,[{...batch,job:'material'},{...batch,job:'producao'}]));
+
+s=factory();
+const order={side:'compra',orderId:'x',symbol:'bem:sup-100',price:10} as const;
+s=reducer(s,{type:'MP_RESERVE',...order,qty:3200});
+assert.equal(availableCash(s),0);
+assert(!orderStock(s,'aco-1020',10));
+s=reducer(s,{type:'MP_RELEASE',orderId:'x'});
+assert.equal(availableCash(s),32000);
+s.products.forEach(p=>p.active=false);
+s=reducer(s,{type:'MP_RESERVE',...order,qty:5});
+const fill={type:'MP_FILL',side:'compra',orderId:'x',trade:{tradeId:'t',symbol:order.symbol,price:10,qty:5,sellerCompany:'Teste',buyerCompany:'Fábrica',buyerId:'b',sellerId:'s',buyOrderId:'x',sellOrderId:'y',at:1,meta:{quality:83}}} as const;
+s=reducer(reducer(s,fill),fill);
+assert.equal(s.cash,31950);
+assert.equal(s.shipments.length,1);
+for(let i=0;i<7;i++)s=tick(s);
+const after=tick(s);
+assert.equal(after.finishedGoods['sup-100'],5);
+assert.equal(after.finishedLots![0].quality,83);
+assert(!after.stock.some(l=>l.itemId===order.symbol));
+assert.equal(after.totalProduced,0);
+const frame=observeHour(s,after);
+assert(frame.reconciled);
+assert.equal(frame.flows.find(f=>f.kind==='recebimento')?.unit,'un.');
+
+s=factory();
+s.hour=23;
+s.contracts=[{id:'c',kind:'avulso',clientId:'agropecas',client:'AgroPeças',productId:'sup-100',unitsPerDelivery:20,deliveriesTotal:1,deliveriesDone:0,pricePerUnit:70,qualityRequired:70,intervalDays:2,nextDueDay:1,penalty:100,lateDays:0,status:'ativo',proposed:{unitsPerDelivery:20,intervalDays:2,qualityRequired:70},signedDay:1,signedBy:null}];
+s=tick(s);
+receiveFinished(s,'sup-100',20,90);
+while(s.hour<78)s=tick(s);
+assert.equal(s.contractsCompleted,1);
+assert.equal(s.deliveryRecord.late,1);
+assert.equal(s.deliveryRecord.onTime,0);
+
+s=factory();
+receiveFinished(s,'sup-100',100,80);
+const outsourced=tick(s);
+s.vehicles=[{id:'v',name:'Caminhão',capacity:100,condition:80,costPerDay:0,status:'em_rota'}];
+assert.equal(tick(s).cash,outsourced.cash);
+s.vehicles[0].status='disponivel';
+assert(tick(s).cash>outsourced.cash);
+s.paused=true;
+assert.equal(reducer(s,{type:'TICK'}).hour,s.hour);
+s.cash=-21000;
+assert(reducer(s,{type:'TOGGLE_PAUSE'}).paused);
+assert(reducer(s,{type:'SKIP_TO_MORNING'}).paused);
+assert.equal(reducer(s,{type:'RESET_GAME'}).cash,32000);
+console.log('PASS audit regression: warehouse, lifts, escrow, receipts, freight, deadlines, clock and bankruptcy');

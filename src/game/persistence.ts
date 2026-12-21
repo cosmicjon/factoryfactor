@@ -1,3 +1,4 @@
+import {migrateDispatches} from './finished-goods';
 // Persistência com trava de onboarding.
 //
 // Regra do jogo: durante o roteiro introdutório nada é gravado. `saveGame`
@@ -48,7 +49,7 @@ export function loadGame(): GameState | null {
     }
 
     // Completa campos ausentes com o padrão, para saves de versões próximas.
-    return { ...createInitialState(), ...envelope.state };
+    return migrateDispatches({ ...createInitialState(), ...envelope.state });
   } catch (error) {
     console.error('Save corrompido, iniciando partida nova:', error);
     localStorage.removeItem(SAVE_KEY);

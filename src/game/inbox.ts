@@ -1,3 +1,4 @@
+import {needsDispatch,contractStock} from './finished-goods';
 // Caixa de entrada.
 //
 // "Coisas que chegaram e esperam por você" estavam espalhadas por cinco telas:
@@ -122,8 +123,8 @@ export function inbox(state: GameState): InboxItem[] {
   }
 
   // ------------------------------------------------------------- Entregas
-  for (const contract of state.contracts.filter((c) => c.status === 'ativo')) {
-    const emCasa = state.finishedGoods[contract.productId] ?? 0;
+  for (const contract of state.contracts.filter(c=>needsDispatch(state,c))) {
+    const emCasa = contractStock(state,contract.productId,contract.id);
     const faltam = contract.unitsPerDelivery - emCasa;
     const dias = contract.nextDueDay - today;
     if (faltam <= 0 || dias > 2) continue;
@@ -138,7 +139,7 @@ export function inbox(state: GameState): InboxItem[] {
           : `Entrega em ${dias} dia(s) — faltam ${formatInt(faltam)} peças`,
       body:
         `Precisa despachar ${formatInt(contract.unitsPerDelivery)} peças e há ${formatInt(emCasa)} ` +
-        `prontas no depósito. Sem elas, multa de ${formatMoney(contract.penalty)} e mais um dia no ` +
+        `reservadas para este pedido. Sem elas, multa de ${formatMoney(contract.penalty)} e mais um dia no ` +
         `contador de atraso — ${contractKind(contract.kind).lateTolerance} dias rompem o contrato.`,
       day: contract.nextDueDay,
       priority: dias <= 1 ? 'alta' : 'media',

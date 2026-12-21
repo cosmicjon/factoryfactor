@@ -1,3 +1,4 @@
+import {checkSupply} from './engine';
 // Todas as decisões do jogador passam por aqui. Cada handler valida caixa,
 // pré-requisitos e capacidade antes de alterar o estado; ações inválidas
 // devolvem o estado com um evento explicando o motivo.
@@ -43,6 +44,8 @@ import { createInitialState } from './initialState';
 import { uid } from './rng';
 import { clamp, dayOf, equipmentReport, formatMoney, isUnlocked, storageCapacity } from './selectors';
 import { TUTORIAL_STEPS } from './tutorial';
+import { availableCash } from './selectors';
+import { BANKRUPTCY_FLOOR } from './engine';
 import { applyMarketAction, type MarketAction } from './market/marketReducer';
 import type {
   DelegationAreaId,
@@ -58,6 +61,8 @@ export type GameAction = WorkforceAction
   | { type: 'TICK' }
   | { type: 'SET_CASH_RESERVE'; value: number }
   | { type: 'SKIP_TO_MORNING' }
+  | { type:'SET_FORKLIFT'; kind:'gas'|'electric'; enabled:boolean }
+  | { type:'SET_MOVEMENT_LEAD'; job:import('./movement').Job; employeeId:string }
   | { type: 'SET_AUTO_PAUSE'; enabled: boolean }
   | { type: 'TOGGLE_PAUSE' }
   | { type: 'SET_SPEED'; speed: 1 | 2 | 4 }
@@ -113,10 +118,10 @@ import { LAB_COST } from './content';
 const VEHICLE_PRICE = 38000;
 
 function afford(state: GameState, amount: number, what: string): boolean {
-  if (state.cash >= amount) return true;
+  if (availableCash(state) >= amount) return true;
   pushEvent(
     state,
-    `Caixa insuficiente para ${what}: faltam ${(amount - state.cash).toFixed(2)}.`,
+    `Caixa insuficiente para ${what}: faltam ${(amount - availableCash(state)).toFixed(2)}.`,
     'erro',
   );
   return false;
@@ -155,6 +160,10 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'SET_CASH_RESERVE':
       if (!Number.isFinite(action.value) || action.value < 0) return false;
       state.autoReorderCashFloor = Math.round(action.value); return true;
+    case 'SET_FORKLIFT':
+      state.forklifts={...(state.forklifts??{gas:true,electric:true}),[action.kind]:action.enabled};
+      return true;
+    case 'SET_MOVEMENT_LEAD': state.movementLeads={...state.movementLeads,[action.job]:action.employeeId};return true;
     case 'SET_AUTO_PAUSE': state.autoPauseImportant=action.enabled; return true;
     case 'SKIP_TO_MORNING': {
       const h=state.hour%24;
@@ -164,7 +173,7 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'CREATE_MANUFACTURING_ORDER': case 'CANCEL_MANUFACTURING_ORDER': case 'SET_MANUFACTURING_MODE': case 'DECIDE_OVERTIME': case 'CHANGE_ROLE': case 'PROMOTE_EMPLOYEE':
       pushEvent(state,applyWorkforce(state,action),'info');return true;
     case 'TOGGLE_PAUSE':
-      state.skipUntilHour=undefined;
+      delete state.skipUntilHour;
       state.paused = !state.paused;
       return true;
 
@@ -737,9 +746,11 @@ function apply(state: GameState, action: GameAction): boolean {
 }
 
 export function reducer(state: GameState, action: GameAction): GameState {
-  if (action.type === 'TICK') return tick(state);
+  if (state.cash < BANKRUPTCY_FLOOR && action.type!=='RESET_GAME' && action.type!=='LOAD_STATE')
+    return state.paused ? state : {...state,paused:true,skipUntilHour:undefined};
+  if (action.type === 'TICK') return state.paused ? state : tick(state);
   if (action.type === 'RESET_GAME') return createInitialState();
-  if (action.type === 'LOAD_STATE') return action.state;
+  if (action.type === 'LOAD_STATE') return action.state.cash<BANKRUPTCY_FLOOR ? {...action.state,paused:true,skipUntilHour:undefined} : action.state;
 
   const draft: GameState = structuredClone(state);
 
@@ -750,6 +761,7 @@ export function reducer(state: GameState, action: GameAction): GameState {
   }
 
   const ok = apply(draft, action);
+  if (ok) checkSupply(draft);
   if (ok && !draft.tutorialCompleted) advanceTutorial(draft, action.type);
   // Mesmo em falha o draft volta: `apply` registrou o evento explicando o motivo.
   return draft;

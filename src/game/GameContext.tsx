@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { TICK_MS } from './content';
+import { HourClock } from './hour-clock';
 import { createInitialState } from './initialState';
 import { loadGame, saveGame } from './persistence';
 import { reducer } from './reducer';
@@ -18,7 +18,7 @@ import { GameContext, type GameContextValue } from './context';
 
 function bootstrap(initialState?: GameState): GameState {
   // Um save só existe se o onboarding foi concluído — ver persistence.ts.
-  return { ...(initialState ?? loadGame() ?? createInitialState()), skipUntilHour: undefined };
+  const state = { ...(initialState ?? loadGame() ?? createInitialState()) }; delete state.skipUntilHour; return state;
 }
 
 export function GameProvider({ children, initialState, suspended = false }: { children: ReactNode; initialState?: GameState; suspended?: boolean }) {
@@ -26,13 +26,13 @@ export function GameProvider({ children, initialState, suspended = false }: { ch
   const [view, setView] = useState<ViewId>('dashboard');
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
-  // Relógio do mundo. O intervalo é recriado quando a velocidade muda, para
-  // que a alteração tenha efeito imediato.
+  const [clock] = useState(() => new HourClock());
   useEffect(() => {
-    if (state.paused || suspended) return undefined;
-    const id = window.setTimeout(() => dispatch({ type: 'TICK' }), state.skipUntilHour ? 200 : TICK_MS / state.speed);
-    return () => window.clearTimeout(id);
-  }, [state.hour, state.paused, state.speed, state.skipUntilHour, suspended]);
+    if (state.paused || suspended) return;
+    const delay = clock.begin(state.hour, state.speed, !!state.skipUntilHour);
+    const id = window.setTimeout(() => dispatch({ type: 'TICK' }), delay);
+    return () => { window.clearTimeout(id); clock.hold(); };
+  }, [clock, state.hour, state.paused, state.speed, state.skipUntilHour, suspended]);
 
   // Salvamento automático a cada virada de dia, apenas depois do tutorial.
   const lastSavedDay = useRef<number | null>(null);
@@ -52,8 +52,8 @@ export function GameProvider({ children, initialState, suspended = false }: { ch
   const navigate = useCallback((next: ViewId) => setView(next), []);
 
   const value = useMemo<GameContextValue>(
-    () => ({ state, dispatch, view, setView: navigate, lastSavedAt }),
-    [state, view, navigate, lastSavedAt],
+    () => ({ clock, state, dispatch, view, setView: navigate, lastSavedAt }),
+    [clock, state, view, navigate, lastSavedAt],
   );
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
