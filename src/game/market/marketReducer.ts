@@ -13,9 +13,9 @@ import {counterStock,withdrawFinished} from '../finished-goods';
 // Execuções são idempotentes: `appliedTrades` guarda os ids já contabilizados,
 // então reenvio na reconexão ou entrega duplicada não credita nada de novo.
 
-import { PRODUCTS, itemModel } from '../content';
+import { ITEM_MODELS, PRODUCTS, itemModel } from '../content';
 import { post, pushEvent, receiveStock } from '../engine';
-import { dayOf } from '../selectors';
+import { dayOf, availableCash } from '../selectors';
 import type { GameState, EscrowEntry } from '../types';
 import { parseSymbol, type MarketSymbol } from './types';
 import type {
@@ -55,9 +55,13 @@ export type MarketAction =
 // ---------------------------------------------------------------- Auxiliares
 
 /** Caixa livre: o total menos o que está comprometido em ordens de compra. */
-export function availableCash(state: GameState): number {
-  const committed = state.escrow.entries.reduce((sum, entry) => sum + entry.cash, 0);
-  return state.cash - committed;
+export { availableCash };
+function validOrder(state:GameState,symbol:string,qty:number,price:number){
+  if(!Number.isFinite(qty*price)||qty<=0||price<=0)return false;
+  const {kind,id}=parseSymbol(symbol);
+  return symbol===kind+':'+id && (kind==='bem'
+    ? Number.isSafeInteger(qty)&&state.products.some(p=>p.id===id)
+    : ITEM_MODELS.some(i=>i.itemId===id));
 }
 
 export function symbolLabel(symbol: MarketSymbol): string {
@@ -91,6 +95,7 @@ export function canReserve(
 ): string | null {
   if (qty <= 0) return 'Quantidade precisa ser maior que zero.';
   if (price <= 0) return 'Preço precisa ser maior que zero.';
+  if (!validOrder(state,symbol,qty,price)) return 'Confira o produto, o preço e a quantidade. Peças exigem unidades inteiras.';
   if (side === 'venda') {
     const available = sellableQty(state, symbol);
     if (available < qty)
@@ -227,7 +232,7 @@ export function applyMarketAction(state: GameState, action: MarketAction): boole
     // ------------------------------------------------------------ Reserva
     case 'MP_RESERVE': {
       const { orderId, symbol, side, price, qty } = action;
-      if (qty <= 0 || price <= 0) return false;
+      if (!validOrder(state,symbol,qty,price)||entryFor(state,orderId)) return false;
 
       if (side === 'venda') {
         const available = sellableQty(state, symbol);
@@ -291,7 +296,7 @@ export function applyMarketAction(state: GameState, action: MarketAction): boole
     // ------------------------------------------------------------ Execução
     case 'MP_FILL': {
       const { trade, side, orderId } = action;
-      if (state.market.appliedTrades.includes(trade.tradeId)) return false;
+      if (!validOrder(state,trade.symbol,trade.qty,trade.price)||state.market.appliedTrades.includes(trade.tradeId)) return false;
       state.market.appliedTrades = [trade.tradeId, ...state.market.appliedTrades].slice(0, 300);
       state.market.trades = [trade, ...state.market.trades].slice(0, 60);
 
@@ -340,7 +345,7 @@ export function applyMarketAction(state: GameState, action: MarketAction): boole
           vehicleId: null,
           value,
           status: 'em_transito',
-          quality: typeof trade.meta?.quality === 'number' ? trade.meta.quality : null,
+          quality: typeof trade.meta?.quality === 'number' && Number.isFinite(trade.meta.quality) ? Math.max(0,Math.min(100,trade.meta.quality)) : undefined,
         });
         pushEvent(
           state,

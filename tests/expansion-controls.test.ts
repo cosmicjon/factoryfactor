@@ -73,7 +73,7 @@ const last = state.equipment[state.equipment.length - 1]; last.operators = ['tes
 state.employees = [{ id: 'test-operator', name: 'Teste', role: 'operador', station: last.id, wage: 8, skill: 80, fatigue: 0, morale: 80, hiredDay: 1, lowMoraleDays: 0 }];
 assert.equal(employeePlace(state, 0).point[1], equipmentPoint(state, state.equipment.length - 1)[1] + 1.65);
 
-assert.equal(TICK_MS * 24 / 1000, 144, 'one normal-speed day lasts 2m24s');
+assert.equal(TICK_MS * 24 / 1000, 384, 'one normal-speed day lasts 6m24s');
 for (const day of [1, 90, 91, 365, 1000]) for (const plan of ['gratuito', 'assinante'] as const) {
   const rights = entitlementsFor(plan, day, false);
   assert.ok(rights.podeControlarTempo); assert.equal(rights.motivo.tempo, null);
@@ -96,4 +96,4 @@ const reset = reducer(state, { type: 'RESET_GAME' });
 assert.equal(reset.hour, createInitialState().hour); assert.equal(reset.equipment.length, 1);
 assert.equal(reset.properties.length, 1); assert.equal(reset.tutorialCompleted, false); assert.equal(reset.paused, true);
 checkLayout(reset);
-console.log(JSON.stringify({ passed: true, stockItems: ITEM_MODELS.length, plants: fullPlan.areas.length, machineSlots: availableSlots, rackCount: fullPlan.rackCount, normalDaySeconds: 144, cases: ['stock enclosure', '20 expansions', 'rental acquisition and return', 'all properties acquired', 'one position per machine', 'finished stock and labs inside', 'operator follows machine', 'speed controls after day 90', 'pause/resume', 'restart and save removal', 'engine state immutability'] }, null, 2));
+console.log(JSON.stringify({ passed: true, stockItems: ITEM_MODELS.length, plants: fullPlan.areas.length, machineSlots: availableSlots, rackCount: fullPlan.rackCount, normalDaySeconds: 384, cases: ['stock enclosure', '20 expansions', 'rental acquisition and return', 'all properties acquired', 'one position per machine', 'finished stock and labs inside', 'operator follows machine', 'speed controls after day 90', 'pause/resume', 'restart and save removal', 'engine state immutability'] }, null, 2));

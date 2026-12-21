@@ -7,7 +7,7 @@ export interface FinishedLot {
   productId: string;
   qty: number;
   createdHour: number;
-  source: 'automatico' | 'ordem' | 'saldo';
+  source: 'automatico' | 'ordem' | 'saldo' | 'mercado';
   orderId?: string;
   quality: number;
 }

@@ -19,6 +19,7 @@ export function createInitialState(): GameState {
     hour: START_HOUR,
     cash: 32000,
     paused: true,
+    forklifts: {gas:true,electric:true},
     speed: 1,
 
     tutorialStep: 0,

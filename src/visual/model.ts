@@ -42,7 +42,8 @@ export function observeHour(before:GameState, after:GameState):Frame {
     const revenue=ledger.filter(l=>l.category==='venda'&&l.description.startsWith(`${p.sku} — mercado local (`)).reduce((a,l)=>a+l.amount,0);
     const sold=price>0?revenue/price:0;
     const dispatched=outbound.filter(s=>s.itemId===p.id).reduce((a,s)=>a+s.qty,0);
-    const qty=(after.finishedGoods[p.id]??0)-(before.finishedGoods[p.id]??0)+sold+dispatched;
+    const purchased=after.shipments.filter(s=>s.kind==='recebimento'&&s.itemId==='bem:'+p.id&&s.status==='concluido'&&knownShipments.get(s.id)?.status==='em_transito').reduce((n,s)=>n+s.qty,0);
+    const qty=-purchased+(after.finishedGoods[p.id]??0)-(before.finishedGoods[p.id]??0)+sold+dispatched;
     productOutput.push({product:p,qty:positive(qty),sold});
     f.sold+=sold;
   }
@@ -72,6 +73,11 @@ export function observeHour(before:GameState, after:GameState):Frame {
   }
   for(const s of after.shipments) {
     if(s.kind==='recebimento'&&s.status==='concluido'&&knownShipments.get(s.id)?.status==='em_transito') {
+      if(s.itemId.startsWith('bem:')){
+        const id=s.itemId.slice(4);
+        f.flows.push({id:`${after.hour}:r:${s.id}`,kind:'recebimento',taskKey:s.id,label:after.products.find(p=>p.id===id)?.name??id,itemId:id,qty:s.qty,unit:'un.',from:DOCKS[1].point,to:[17,3],color:'#00a79d',dock:1,lotId:'MP-'+s.id,waypoints:[DOCKS[1].point,DOCKS[1].staging,[17,3]]});
+        continue;
+      }
       f.flows.push({id:`${after.hour}:r:${s.id}`,kind:'recebimento',taskKey:s.id,label:itemModel(s.itemId).name,itemId:s.itemId,qty:s.qty,unit:itemModel(s.itemId).unit,from:DOCKS[1].point,to:stockPoint(after.stock.findIndex(l=>l.itemId===s.itemId)),color:'#e8aa42',cargo:'insumo',dock:1,waypoints:[DOCKS[1].point,DOCKS[1].staging,stockPoint(after.stock.findIndex(l=>l.itemId===s.itemId))]});
     }
   }

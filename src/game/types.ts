@@ -26,6 +26,7 @@ export type FeatureId =
   | ViewId
   | 'contratacao'
   | 'contratos'
+  | 'mercado'
   | 'frota'
   | 'manutencao'
   | 'ferramentas'
@@ -346,11 +347,12 @@ export type ShipmentKind = 'entrega' | 'recebimento';
 
 export interface Shipment {
   pendingReceipt?: boolean;
+  dispatchedLate?: boolean;
   lots?: import('./finished-goods').LotPortion[];
   id: string;
   kind: ShipmentKind;
   description: string;
-  /** Entrega: produto acabado. Recebimento: item do almoxarifado. */
+  /** Entrega: produto acabado. Recebimento: insumo ou bem:<produto> do mercado. */
   itemId: string;
   qty: number;
   /** Hora absoluta do jogo em que a carga chega ao destino. */
@@ -793,6 +795,7 @@ export interface GameEvent {
 // ---------------------------------------------------------------- Estado
 
 export interface GameState {
+  forklifts?: { gas: boolean; electric: boolean };
   movement?: import('./movement').Movement;
   movementLeads?: Partial<Record<import('./movement').Job,string>>;
   supplyAlerts?: string[];
@@ -940,6 +943,8 @@ export interface MultiplayerState {
 }
 
 export interface AutoSellConfig {
+  markup?: number;
+  minLot?: number;
   enabled: boolean;
   symbol: string | null;
   price: number;

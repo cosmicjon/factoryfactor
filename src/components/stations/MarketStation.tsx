@@ -1,7 +1,21 @@
 import { useMemo, useState } from 'react';
 
 import { ITEM_MODELS, PRODUCTS, equipmentModel, toolModel } from '../../game/content';
-import { useGame } from '../../game/context';
+import { useGame as useBaseGame } from '../../game/context';
+import { createContext, useContext } from 'react';
+import type { MarketService } from '../../game/market/MarketService';
+
+type MarketControls = Pick<MarketService,'placeOrder'|'listAsset'|'cancelOrder'|'withdrawListing'|'buyListing'> & {
+  enter(company:string,mode:MarketService['mode']):Promise<void>;
+  leave():void;
+};
+export const MarketControlsContext=createContext<MarketControls|null>(null);
+function useGame(){
+  const game=useBaseGame();
+  const market=useContext(MarketControlsContext);
+  if(!market)throw new Error('Conexão de mercado ausente');
+  return {...game,market};
+}
 import {
   availableCash,
   canReserve,
@@ -498,6 +512,10 @@ function ConnectionBar() {
 // ---------------------------------------------------------------- Estação
 
 export function MarketStation() {
+  const controls=useContext(MarketControlsContext);
+  return controls ? <ConnectedMarket/> : <p>Mercado indisponível nesta sessão.</p>;
+}
+function ConnectedMarket() {
   const { state, dispatch, market } = useGame();
   const [symbol, setSymbol] = useState<MarketSymbol>(ALL_SYMBOLS[0]);
 
@@ -629,8 +647,8 @@ export function MarketStation() {
             min={80}
             max={140}
             step={1}
-            value={state.autoSell.markup * 100}
-            display={`${(state.autoSell.markup * 100).toFixed(0)}% — acima de 100% espera comprador melhor`}
+            value={(state.autoSell.markup??1) * 100}
+            display={`${((state.autoSell.markup??1) * 100).toFixed(0)}% — acima de 100% espera comprador melhor`}
             onChange={(value) => dispatch({ type: 'SET_AUTO_SELL', patch: { markup: value / 100 } })}
           />
           <Slider
@@ -638,8 +656,8 @@ export function MarketStation() {
             min={5}
             max={300}
             step={5}
-            value={state.autoSell.minLot}
-            display={`${state.autoSell.minLot} un.`}
+            value={(state.autoSell.minLot??5)}
+            display={`${(state.autoSell.minLot??5)} un.`}
             onChange={(value) => dispatch({ type: 'SET_AUTO_SELL', patch: { minLot: value } })}
           />
         </div>

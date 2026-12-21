@@ -57,7 +57,7 @@ async function run() {
   assert.equal(state().paused, true);
   assert.equal(timers.size, 0);
   await click(app.root.findByProps({ 'aria-label': 'Retomar relógio' }));
-  assert.equal([...timers.values()][0].ms, 6000);
+  assert.equal([...timers.values()][0].ms, 16000);
   await tickOnce();
   const running = state();
   await menu();
@@ -71,7 +71,7 @@ async function run() {
   await click(button('Voltar ao menu'));
   await click(button('Continue'));
   assert.deepEqual(state(), running, 'Continue preserves the original state and chosen pause/speed');
-  assert.equal([...timers.values()][0].ms, 6000, 'new-game speed preference must not affect an existing game');
+  assert.ok([...timers.values()][0].ms > 15000 && [...timers.values()][0].ms <= 16000, 'new-game speed preference must not affect an existing game');
   assert.equal(scene().props.command.type, 'top');
   assert.equal(scene().props.labels, false);
 

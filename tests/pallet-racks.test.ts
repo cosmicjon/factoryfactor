@@ -1,3 +1,4 @@
+import { rackFrame, supportY } from '../src/visual/rack-frame';
 import assert from 'node:assert/strict';
 import { createInitialState } from '../src/game/initialState';
 import { reducer } from '../src/game/reducer';
@@ -59,8 +60,18 @@ for(let expansion=0;expansion<=6000;expansion+=150){
   assert.equal(bays.filter(b=>b.rackId).length,plan.palletRacks.length*RACK_BAYS);
   assert.ok(new Set(plan.palletRacks.map(r=>r.street)).size<=RACK_STREETS);
   for(const rack of plan.palletRacks){
-    assert.ok(rack.point[1]-2.15>plan.north+.6);
-    assert.ok(rack.point[1]+2.15<plan.productionNorth-1);
+    const decks: number[][] = [];
+    rackFrame(rack,(x,y,z,w,h,d)=>{
+      if(w>=1.2 && d>=1.2) decks.push([x,y+h/2,z,w,d]);
+    });
+    assert.equal(decks.length,RACK_BAYS*(RACK_LEVELS-1));
+    for(const [x,z] of rack.bays) for(let level=1;level<RACK_LEVELS;level++){
+      assert.equal(decks.filter(([cx,top,cz,w,d])=>
+        Math.abs(top-supportY(level))<1e-6 && Math.abs(cx-x)+.6<=w/2 && Math.abs(cz-z)+.6<=d/2
+      ).length,1);
+    }
+    assert.ok(rack.point[1]-2.495>plan.north+.6);
+    assert.ok(rack.point[1]+2.495<plan.productionNorth-1);
     assert.ok(Math.abs(rack.point[0])+1<9.5);
     assert.equal(bays.filter(b=>b.rackId===rack.id).reduce((n,b)=>n+b.levels,0),RACK_BAYS*RACK_LEVELS);
   }

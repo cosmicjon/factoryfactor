@@ -83,3 +83,6 @@ const request={job:'material' as const,label:'A',key:'A',qty:1};
 assert(!schedule(limited,Array(20).fill(request)));
 assert.equal(limited.movement!.done.length,0);
 console.log('PASS movement', {handled:busy.movement!.done.length,waiting:busy.movement!.waiting.length,fatigue:busy.employees[0].fatigue,cleared:drained.movement!.waiting.length});
+assert(output.movement!.cycles!.length>0);
+const cycleMinutes=output.movement!.cycles!.reduce((sum,c)=>sum+c.minutes,0);
+assert(cycleMinutes>0&&cycleMinutes<=60);

@@ -322,6 +322,10 @@ export const stockQty = (state: GameState, itemId: string): number =>
 export const finishedTotal = (state: GameState): number =>
   Object.values(state.finishedGoods).reduce((s, q) => s + q, 0);
 
+export function availableCash(state:GameState):number {
+  return state.cash - (state.escrow?.entries ?? []).reduce((n,e)=>n+e.cash,0);
+}
+
 export function storageUsed(state: GameState): number {
   const raw = state.stock.reduce((s, line) => s + line.qty * itemModel(line.itemId).volume, 0);
   return raw + finishedTotal(state) * 0.8;

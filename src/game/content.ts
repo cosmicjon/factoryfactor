@@ -26,7 +26,7 @@ export const MULTIPLAYER_UNLOCK_DAY = 90;
 
 /** Ritmo do relógio: 1 tick de mundo = 1 hora de jogo. */
 export const HOURS_PER_DAY = 24;
-export const TICK_MS = 6000;
+export const TICK_MS = 16000;
 
 /** Jornada padrão: fora dela as máquinas só rodam com turno noturno pago. */
 export const SHIFT_START = 8;

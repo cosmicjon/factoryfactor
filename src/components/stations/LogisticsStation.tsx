@@ -630,10 +630,18 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
           ))}
         </div>
       </Card></>},
-{label:"Frota",content:<><Card
+{label:"Frota",content:<><Card className="mb-5" title="Empilhadeiras" hint="Suspender o equipamento mantém as tarefas na fila até a reativação.">
+        {(['gas','electric'] as const).map(kind=>{
+          const enabled=state.forklifts?.[kind]!==false;
+          return <div key={kind} className="flex items-center justify-between gap-3 py-2">
+            <span>{kind==='gas'?'A gás · recebimento':'Elétrica · produção e separação'}</span>
+            <Button size="sm" variant={enabled?'ghost':'primary'} onClick={()=>dispatch({type:'SET_FORKLIFT',kind,enabled:!enabled})}>{enabled?'Suspender':'Reativar'}</Button>
+          </div>;
+        })}
+      </Card><Card
         className="mb-5"
         title="Caminhões"
-        hint="Sem caminhão próprio, cada peça vendida paga transportadora. Com frota, esse custo some."
+        hint="Sem caminhão disponível, a expedição usa frete terceirizado."
         action={
           canFleet ? (
             <Button

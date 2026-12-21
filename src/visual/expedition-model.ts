@@ -97,4 +97,4 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
 export function palletForLot(positions:readonly PalletPosition[],zone:ExpeditionZone,productId:string,lotId?:string,contractId?:string):PalletPosition|undefined{
   return positions.find(p=>p.lot.zone===zone&&(p.overflowLots??[p.lot]).some(l=>l.productId===productId&&(!lotId||l.id===lotId)&&(!contractId||l.contractId===contractId)));
 }
-export const lotName=(lot:Pick<FinishedLot,'id'|'source'|'orderId'|'createdHour'>)=>lot.source==='ordem'?`Lote ${lot.orderId}`:lot.source==='automatico'?`Automático · dia ${Math.floor(lot.createdHour/24)+1}`:'Saldo anterior';
+export const lotName=(lot:Pick<FinishedLot,'id'|'source'|'orderId'|'createdHour'>)=>lot.source==='mercado'?'Compra · '+lot.id:lot.source==='ordem'?`Lote ${lot.orderId}`:lot.source==='automatico'?`Automático · dia ${Math.floor(lot.createdHour/24)+1}`:'Saldo anterior';

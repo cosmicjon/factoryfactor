@@ -26,3 +26,21 @@ O nível de carreira afeta a velocidade. Funcionários de nível inicial podem a
 ## Verificação
 
 Execute `node tests/run-core-tests.mjs` após instalar as dependências. A suíte de movimentação cobre falta de função compatível, preferência do responsável, apoio, fila, fadiga, faturamento, retomada de ordem, conservação de lotes e reserva de tempo sem execução parcial. A partida de 90 dias usa o roteiro de `tests/session90.ts`. O registro desta versão fica em `tests/movement90-results.json`, separado do histórico da v3.
+
+## Duração por lote
+
+Os tempos iniciais de balanceamento são expressos em minutos simulados. A preparação é cobrada uma vez por lote e etapa. A parcela variável é a quantidade dividida pela taxa da etapa.
+
+| Etapa | Preparação (min) | Quantidade por minuto |
+|---|---:|---:|
+| Descarga | 10 | 30 na unidade da compra (kg, L ou unidades) |
+| Abastecimento | 5 | 8 peças previstas |
+| Armazenagem | 5 | 6 peças |
+| Separação para a doca 2 | 7 | 8 peças |
+| Carregamento na doca 2 | 7 | 10 peças |
+| Atendimento no balcão | 4 | 5 peças |
+| Carregamento na doca 3 | 5 | 7 peças |
+
+A base é multiplicada pelo fator de apoio e pelo fator de perícia, fadiga e carreira. O resultado é arredondado para cima em minutos. Descarga, separação e carregamento de contrato acima de uma hora mantêm o trabalho realizado mesmo com troca de turno. A alteração dos lotes de um contrato exige nova conferência. A entrada ou saída só se efetiva ao terminar. Na produção, o lote pode ser reduzido para caber no tempo disponível. O balcão mantém o limite de 40 peças por atendimento.
+
+O tempo de máquina é separado da movimentação. Cada equipamento registra 60 vezes a carga processada dividida pela capacidade horária efetiva. O painel Tarefas mostra os minutos da última hora simulada.

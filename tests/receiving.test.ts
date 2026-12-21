@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {receivingPath,sampleReceiving,parking,sceneSchedule,tripCount} from '../src/visual/receiving';
+import {createInitialState} from '../src/game/initialState';
+import {beginMoves,schedule} from '../src/game/movement';
+import {worker} from './crew';
+import type {Flow} from '../src/visual/model';
+const s=createInitialState();
+s.employees=[worker('almoxarife','a'),worker('operador','b')];
+beginMoves(s);
+const cargo={key:'x',label:'Papel',qty:300};
+assert(schedule(s,[{...cargo,job:'recebimento'}]));
+assert(schedule(s,[{...cargo,job:'producao',key:'p',qty:3}]));
+const base:Flow={id:'r',kind:'recebimento',taskKey:'x',employeeId:'a',label:'Papel',itemId:'x',qty:300,unit:'kg',from:[-26,3],to:[-21,-3],color:'#fff'};
+const rows=sceneSchedule(s,[base,{...base,kind:'producao',taskKey:'p',employeeId:'b'},{...base,taskKey:'y',employeeId:'b'}]);
+assert.equal(rows[0].delay,rows[1].delay);
+assert(rows[0].duration>rows[1].duration);
+assert(rows[2].delay>=rows[0].duration);
+assert.equal(tripCount(base,false),3);
+assert.equal(tripCount(base,true),1);
+for(const upper of [false,true]){
+ const path=receivingPath(base.to,upper,false);
+ const end=sampleReceiving(path,1);
+ assert.deepEqual([end.x,end.z],parking);
+ assert.equal(end.boarding,0);
+ assert(sampleReceiving(path,.29).lift>sampleReceiving(path,.24).lift);
+ const put=sampleReceiving(path,.75);
+ assert(Math.abs(put.load[0]+21)<1e-6&&Math.abs(put.load[2]+3)<1e-6);
+ assert.equal(put.lift,upper?1.62:.42);
+ assert(!put.visible);
+}
+console.log('PASS receiving: shared forklift, independent workers, timing, pickup, two levels and parking');
