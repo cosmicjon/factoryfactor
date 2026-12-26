@@ -57,6 +57,8 @@ export function initiativeMoraleBonus(state: GameState): number {
 export function moraleReport(state: GameState, employee: Employee): MoraleReport {
   const role = roleModel(employee.role);
   const factors: MoraleFactor[] = [];
+  const r=employee.retention;
+  if(r?.request) factors.push({label:'Solicitação pendente · '+r.reason,points:r.notice?-18:-8,advice:r.request});
 
   // 1) Salário, sempre comparado ao piso do cargo da pessoa.
   const wageRatio = role.baseWage > 0 ? employee.wage / role.baseWage : 1;
@@ -180,8 +182,8 @@ export function teamClimate(state: GameState): TeamClimate {
 
   const atRisk = state.employees.filter((e) => e.morale < QUIT_THRESHOLD + 12);
   const leaving = state.employees
-    .filter((e) => (e.lowMoraleDays ?? 0) > 0)
-    .map((e) => ({ employee: e, daysLeft: Math.max(0, QUIT_PATIENCE - (e.lowMoraleDays ?? 0)) }))
+    .filter((e) => e.retention?.notice || (e.lowMoraleDays ?? 0) > 0)
+    .map((e) => ({ employee: e, daysLeft: Math.max(0, Math.min((e.retention?.notice??Infinity)-dayOf(state.hour), QUIT_PATIENCE - (e.lowMoraleDays ?? 0))) }))
     .sort((a, b) => a.daysLeft - b.daysLeft);
 
   // Junta os fatores negativos de todo mundo e mostra os que mais pesam.

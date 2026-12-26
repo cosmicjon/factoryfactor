@@ -130,11 +130,12 @@ export function pace(e: Employee, job: string) {
   );
 }
 export function effective(e: Employee) {
-  if (!e.life) return e.skill;
+  const penalty=(e.retention?.delay??0)*40;
+  if (!e.life) return limit(e.skill-penalty);
   const p = profile(e.name),
     l = e.life;
   return limit(
-    e.skill +
+    e.skill - penalty +
       (p.precision + p.coordination - 150) * 0.07 +
       (l.motivation - 70) * 0.08 -
       l.mental * 0.09 -

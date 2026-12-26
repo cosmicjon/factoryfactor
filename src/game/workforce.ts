@@ -1,3 +1,4 @@
+import {adjustPay,promotedPay} from './retention'
 import { scheduled } from './schedule';
 import {ensure,remember} from './attributes'
 import type { GameState, Equipment, RoleId } from './types';
@@ -65,12 +66,12 @@ export function applyWorkforce(s:GameState,a:WorkforceAction):string {
  if(a.type==='PROMOTE_EMPLOYEE'){
   if(career.level>=3)return 'Nível máximo atingido.';
   if(e.skill<40+career.level*15)return `Promoção exige perícia ${40+career.level*15}.`;
-  remember(e,s.hour,"Recebi uma promoção!");career.level++;e.wage=Math.round(e.wage*1.1*100)/100;
+  remember(e,s.hour,"Recebi uma promoção!");career.level++;adjustPay(s,e,promotedPay(e));
  }else{
   const role=ROLE_MODELS.find(r=>r.roleId===a.role);if(!role||e.role===a.role)return 'Escolha outra função.';
   if(e.role==='operador'){for(const eq of s.equipment)eq.operators=eq.operators.filter(id=>id!==e.id);e.station=null;}
   const l=ensure(e);l.skills[e.role]=e.skill;l.xp=0;l.training=0;l.hours=0
-  e.skill=l.skills[a.role]??Math.min(70,Math.round(e.skill*.7));e.role=a.role;e.wage=Math.max(e.wage,role.baseWage);career.level=1;
+  e.skill=l.skills[a.role]??Math.min(70,Math.round(e.skill*.7));e.role=a.role;adjustPay(s,e,Math.max(e.wage,role.baseWage));career.level=1;
  }
  career.lastChangeDay=day;w.careers[e.id]=career;
  const description=`${e.name}: ${ROLE_MODELS.find(r=>r.roleId===e.role)?.name}, nível ${career.level}; R$ ${e.wage.toFixed(2)}/h.`;

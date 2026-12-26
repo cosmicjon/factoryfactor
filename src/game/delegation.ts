@@ -1,3 +1,4 @@
+import {dayOff} from './schedule'
 import {effective} from './attributes'
 // Piloto automático por área.
 //
@@ -83,7 +84,7 @@ export const delegationArea = (id: DelegationAreaId): DelegationArea =>
  */
 export function delegateFor(state: GameState, id: DelegationAreaId): Employee | null {
   const role = delegationArea(id).role;
-  const people = state.employees.filter((e) => e.role === role&&!e.life?.pause);
+  const people = state.employees.filter((e) => e.role === role&&!dayOff(e,state.hour)&&!e.life?.pause);
   if (people.length === 0) return null;
   return people.reduce((best, e) => (effective(e) > effective(best) ? e : best), people[0]);
 }

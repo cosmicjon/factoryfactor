@@ -107,7 +107,7 @@ import { dayOff, atLunch } from '../game/schedule';
 export function employeePlace(state:GameState,index:number):{point:Point; working:boolean; sector:ViewId; task:string} {
  const e=state.employees[index];
  const eq=state.equipment.find(q=>q.id===e.station);
- if(dayOff(e,state.hour)) return {point:[-21,14],working:false,sector:'rh',task:'Folga'};
+ if(dayOff(e,state.hour)) return {point:[-21,14],working:false,sector:'rh',task:e.retention?.absent===Math.floor(state.hour/24)+1?'Falta':'Folga'};
  const working=isDayShift(state.hour)||Boolean(eq&&isRunningNow(state,eq));
  const roleIndex=state.employees.slice(0,index).filter(p=>p.role===e.role).length;
  const offset=(roleIndex%4)*1.2;

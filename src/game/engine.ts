@@ -3,7 +3,8 @@ import {administer} from './administration'
 import {fits,storageAreas} from './warehouse'
 import {refill,stored,withdraw,reconcile} from './kanban'
 import {preparePeople,finishPeople,departure} from './people'
-import {ensure, effective} from './attributes'
+import {review,adjustPay,climateRisk} from './retention'
+import {ensure, effective, seed} from './attributes'
 import {availableCash} from './selectors';
 import {handlingCycles,beginMoves,finishMoves,schedule,waitFor,manifest,staged} from './movement';
 // Motor da simulação. Uma chamada de `tick` = uma hora de jogo.
@@ -1144,7 +1145,8 @@ function processProduction(state: GameState): void {
     return;
   }
 
-  const quality = plantQuality(state);
+  const nominalQuality = plantQuality(state);
+  const climate = climateRisk(state);
   let produced = 0;
 
   // Rateio da capacidade entre os produtos em linha.
@@ -1321,6 +1323,9 @@ function processProduction(state: GameState): void {
     }
     post(state, 'cmv', `Material aplicado — ${product.sku}`, -consumedCost, 'resultado');
 
+    const error = climate>0 && seed(product.id+'|'+state.hour+'|'+produced)%100 < (climate===2?9:3);
+    const quality=error?Math.max(0,nominalQuality-6*climate):nominalQuality;
+    if(error) pushEvent(state,'Erro de operação · '+product.name+' perdeu '+(nominalQuality-quality)+' pontos de qualidade neste lote. Verifique o clima da equipe.','alerta');
     const before = finished(state, product.id);
     const total = before + units;
     state.finishedQuality =
@@ -1780,7 +1785,7 @@ function manageHR(state:GameState,chefe:import('./types').Employee){
       const base = roleModel(employee.role).baseWage;
       const novo = Math.min(base * 3, employee.wage * 1.08);
       if (novo <= employee.wage) continue;
-      employee.wage = Math.round(novo * 100) / 100;
+      if(dayOf(state.hour)-(employee.retention?.raised??-30)<30 || !adjustPay(state,employee,novo))continue;
       pushEvent(
         state,
         `${chefe.name} reajustou o salário de ${employee.name} para ${formatBRL(employee.wage)}/h ` +
@@ -2012,6 +2017,24 @@ function unlockByTenure(state: GameState): void {
 
 // -------------------------------------------------------------- Fechamento diário
 
+function resign(state:GameState,id:string) {
+    const employee = state.employees.find((e) => e.id === id);
+    if (!employee) return;
+    departure(state,employee);
+    state.employees = state.employees.filter((e) => e.id !== id);
+    for (const eq of state.equipment) {
+      eq.operators = eq.operators.filter((op) => op !== id);
+      if (eq.operators.length === 0 && eq.status === 'operando') eq.status = 'parado';
+    }
+    pushEvent(
+      state,
+      employee.retention?.notice ? employee.name+' pediu demissão · '+employee.retention.reason+'.' :
+      `${employee.name} pediu demissão depois de ${QUIT_PATIENCE} dias de insatisfação. ` +
+        'A experiência dela foi embora junto — e a vaga voltou a ficar aberta.',
+      'erro',
+    );
+  }
+
 function processDailyClose(state: GameState): void {
   const day = dayOf(state.hour) - 1;
 
@@ -2145,22 +2168,7 @@ function processDailyClose(state: GameState): void {
     }
   }
 
-  for (const id of saindo) {
-    const employee = state.employees.find((e) => e.id === id);
-    if (!employee) continue;
-    departure(state,employee);
-    state.employees = state.employees.filter((e) => e.id !== id);
-    for (const eq of state.equipment) {
-      eq.operators = eq.operators.filter((op) => op !== id);
-      if (eq.operators.length === 0 && eq.status === 'operando') eq.status = 'parado';
-    }
-    pushEvent(
-      state,
-      `${employee.name} pediu demissão depois de ${QUIT_PATIENCE} dias de insatisfação. ` +
-        'A experiência dela foi embora junto — e a vaga voltou a ficar aberta.',
-      'erro',
-    );
-  }
+  for (const id of saindo) resign(state,id);
 
   if (epiShortfall > 0) {
     pushEvent(
@@ -2285,6 +2293,12 @@ export function tick(previous: GameState): GameState {
   const earlyProduct=state.products.find(p=>p.id==='gab-200');
   if(earlyProduct&&!earlyProduct.unlocked){earlyProduct.requiresTotalProduced=150;earlyProduct.requiresQuality=72;earlyProduct.unlockHint='Produza 150 peças e mantenha acabamento médio de 72.';}
 
+  // Close attendance before midnight's night shift and apply absences before assignments.
+  if(dayOf(state.hour)!==dayBefore){
+    for(const e of state.employees){
+      if(review(state,e,message=>pushEvent(state,message,'alerta')))resign(state,e.id)
+    }
+  }
   preparePeople(state);
   beginMoves(state);
   processShipments(state);

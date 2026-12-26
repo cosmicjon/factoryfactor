@@ -1,3 +1,4 @@
+import {attend,climateRisk} from './retention'
 import type { Employee, GameState } from './types';
 import { ensure, limit, profile, remember, seed, type Speech } from './attributes';
 import { activity, onDuty, roles } from './movement';
@@ -35,11 +36,12 @@ function bond(a: Employee, b: Employee) {
     familiarity: 0,
   });
 }
-function interact(a: Employee, b: Employee, hour: number, roll: number): Speech[] {
+function interact(a: Employee, b: Employee, hour: number, roll: number, climate:number): Speech[] {
   const x = ensure(a),
     y = ensure(b),
     pa = profile(a.name);
-  const conflict = x.stress > 50 || y.stress > 50 || bond(a, b).rivalry > 65;
+  const tension=seed(a.id+'|'+hour+'|'+b.id)%100
+  const conflict = tension<(climate===2?34:climate*12) || x.stress > 50 || y.stress > 50 || bond(a, b).rivalry > 65;
   const mentor = a.role === b.role && a.skill > b.skill + 12;
   const lead = (a.role === 'supervisor'||a.role==='gestorRH') && a.skill >= 55;
   const kind =
@@ -47,7 +49,7 @@ function interact(a: Employee, b: Employee, hour: number, roll: number): Speech[
       ? 'mediação'
       : conflict
         ? 'discussão'
-        : a.morale < 55
+        : a.morale < 55 || tension<(climate===2?60:climate*25)
           ? 'queixa'
           : mentor
             ? 'mentoria'
@@ -126,6 +128,7 @@ export function finishPeople(s: GameState) {
     tasks = activity(m),
     hour = s.hour,
     day = isDayShift(hour);
+  const climate=climateRisk(s);
   const available: Employee[] = [],
     events: Speech[][] = [];
   const people = (s.people ??= {});
@@ -176,6 +179,7 @@ export function finishPeople(s: GameState) {
         (p.ambition > 90 && e.wage < roleModel(e.role).baseWage ? 8 : 0),
     );
     if (!working) continue;
+    attend(e,hour);
     l.hours++;
     if (!day && !rest) {
       l.night++;
@@ -210,6 +214,8 @@ export function finishPeople(s: GameState) {
       say(9,'😓','tired','Preciso de apoio na bancada!', 'Não consigo cuidar de tudo sozinho.')
     else if (Math.max(e.fatigue, l.mental) > 65)
       say(9, '💤', 'tired', 'Preciso respirar um pouco…', 'Que turno puxado!');
+    else if (day && !training && climate && roll<climate*30)
+      available.push(e);
     else if (e.morale < 40)
       say(
         8,
@@ -250,7 +256,7 @@ export function finishPeople(s: GameState) {
     available.find(
       (v) =>
         v !== a &&
-        (v.role === a.role ||
+        (climate>0 || v.role === a.role ||
           v.role === 'supervisor' || v.role==='gestorRH'||a.role==='gestorRH'||
           a.role === 'supervisor' ||
           (v.role === 'manutencao' && a.role === 'operador') ||
@@ -262,7 +268,7 @@ export function finishPeople(s: GameState) {
     if (lines.length < 3) lines.push(...group);
   if (a && b && lines.length <= 1 && roll < profile(a.name).social * 0.7) {
     const [u, v] = b.role === 'supervisor' ||b.role==='gestorRH'|| (a.role === b.role && b.skill > a.skill) ? [b, a] : [a, b];
-    lines.push(...interact(u, v, hour, roll));
+    lines.push(...interact(u, v, hour, roll, climate));
   } else if (a && lines.length < 3 && roll < 14)
     lines.push({
       speaker: a.id,

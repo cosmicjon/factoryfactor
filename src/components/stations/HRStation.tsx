@@ -1,3 +1,4 @@
+import {shortDate} from '../../game/calendar'
 import { Schedule } from './Schedule';
 import { regularHours } from '../../game/schedule';
 import { RolePicker } from '../ui/RolePicker';
@@ -30,6 +31,36 @@ import {
 import type { Employee } from '../../game/types';
 import { DelegationCard } from '../DelegationCard';
 import { Badge, Bar, Button, Card, Empty, PageTitle, Slider, Stat } from '../ui/kit';
+
+function PayControl({employee:e}:{employee:Employee}) {
+  const {state,dispatch}=useGame()
+  const [pay,setPay]=useState(e.wage)
+  const base=roleModel(e.role).baseWage
+  const max=Math.max(base*3,e.wage)
+  const r=e.retention
+  const day=dayOf(state.hour)
+  return <div className="space-y-2 text-xs">
+    <div className="flex flex-wrap justify-between gap-1">
+      <strong>Salário atual · {formatMoney(e.wage)}/h</strong>
+      <span>{r?.raised?'Último aumento':'Admissão'} · {shortDate(r?.raised??e.hiredDay)}</span>
+    </div>
+    <p className="text-slate-400">{r?.streak??0} dia(s) seguidos de trabalho · Referência do cargo {formatMoney(base)}/h</p>
+    {(r?.request||r?.absent===day||r?.delay) ? <div className="rounded border border-amber-700/60 bg-amber-950/30 p-2 text-amber-200">
+      {r?.absent===day?<strong>Falta hoje</strong>:r?.delay?<strong>Ritmo reduzido</strong>:null}
+      <p>{r?.reason} · {r?.request}</p>
+      {r?.notice && <strong className="text-rose-300">Saída prevista em {shortDate(r.notice)}</strong>}
+      <p>Para conceder folga, ajuste a escala em Jornada.</p>
+    </div>:null}
+    <Slider label="Novo valor por hora" min={base*.6} max={max} step={.01} value={pay}
+      display={formatMoney(pay)} onChange={setPay}/>
+    <div className="flex flex-wrap items-center gap-2">
+      {[5,10].map(n=><button key={n} className="rounded bg-slate-700 p-2" onClick={()=>setPay(Math.min(max,Math.round(e.wage*(100+n))/100))}>+{n}%</button>)}
+      <button className="rounded bg-teal-700 p-2 disabled:opacity-40" disabled={pay===e.wage}
+        onClick={()=>{if(pay>e.wage||window.confirm('Reduzir o salário de '+e.name+' para '+formatMoney(pay)+'/h? A satisfação vai cair.'))dispatch({type:'SET_WAGE',employeeId:e.id,wage:pay})}}>Aplicar ajuste</button>
+      <span>{formatMoney(pay*regularHours(e,state.hour))} por jornada de hoje, sem extras</span>
+    </div>
+  </div>
+}
 
 function EmployeeCard({ employee }: { employee: Employee }) {
   const { state, dispatch } = useGame();
@@ -84,17 +115,7 @@ function EmployeeCard({ employee }: { employee: Employee }) {
       )}
 
       <div className="mt-3">
-        <Slider
-          label="Quanto ele ganha por hora"
-          min={role.baseWage * 0.6}
-          max={role.baseWage * 3}
-          step={0.5}
-          value={employee.wage}
-          display={`${formatMoney(employee.wage)}/h · ${formatMoney(
-            employee.wage * regularHours(employee,state.hour),
-          )} hoje, sem extras — o piso do cargo é ${formatMoney(role.baseWage)}/h`}
-          onChange={(wage) => dispatch({ type: 'SET_WAGE', employeeId: employee.id, wage })}
-        />
+        <PayControl key={employee.wage} employee={employee}/>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -153,6 +174,7 @@ function ClimateCard() {
         />
       </div>
 
+      {climate.average<65 && <p className="mb-3 text-xs text-amber-200">Clima {climate.average<45?'baixo':'regular'} · mais queixas, conflitos e risco de erros nos lotes.</p>}
       {climate.leaving.length > 0 && (
         <div className="mb-3 rounded-lg border border-rose-800/60 bg-rose-950/30 p-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-rose-300">
@@ -161,7 +183,7 @@ function ClimateCard() {
           <ul className="mt-1.5 space-y-1 text-sm text-rose-200">
             {climate.leaving.map(({ employee, daysLeft }) => (
               <li key={employee.id}>
-                • {employee.name} — {daysLeft} dia(s), satisfação crítica
+                • {employee.name} — {daysLeft} dia(s) · {employee.retention?.notice?employee.retention.reason:'satisfação crítica'}
               </li>
             ))}
           </ul>

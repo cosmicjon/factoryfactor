@@ -21,7 +21,7 @@ export function Schedule() {
         <header className="flex flex-wrap items-center gap-2">
           <ItemIcon id={e.role} size={40}/>
           <div><strong className="text-sm">{e.name}</strong><p className="text-xs text-slate-300">{roleModel(e.role).name}</p></div>
-          <span className="ml-auto text-xs text-amber-300">{off ? 'Folga hoje' : atLunch(e,state.hour) ? 'Em intervalo' : (7-days.length)*(10-hours)+' h/semana'}</span>
+          <span className="ml-auto text-xs text-amber-300">{e.retention?.absent===Math.floor(state.hour/24)+1?'Falta hoje':off ? 'Folga hoje' : atLunch(e,state.hour) ? 'Em intervalo' : (7-days.length)*(10-hours)+' h/semana'}</span>
         </header>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <fieldset className="min-w-0 grow basis-72">

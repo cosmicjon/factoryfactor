@@ -216,7 +216,7 @@ export function equipmentReport(state: GameState, eq: Equipment): EquipmentRepor
     99,
   );
 
-  const maintenanceStaff = roleCount(state, 'manutencao') > 0 ? 0.7 : 1;
+  const maintenanceStaff = state.employees.some(e=>e.role==='manutencao'&&scheduled(e,state.hour)) ? 0.7 : 1;
   const wearPerHour =
     model.wearPerHour *
     Math.pow(eq.speed, 1.5) *
@@ -410,7 +410,7 @@ export function demandFor(state: GameState, product: Product): number {
   const quality = plantQuality(state);
   const qualityFactor = clamp(0.55 + 0.65 * (quality / 100), 0.4, 1.3);
   const reputationFactor = 1 + (state.reputation - 50) / 220;
-  const salesTeam = 1 + Math.min(roleCount(state, 'vendedor') * 0.12, 0.36);
+  const salesTeam = 1 + Math.min(state.employees.filter(e=>e.role==='vendedor'&&scheduled(e,state.hour)).length * 0.12, 0.36);
   const positioning =
     state.strategy.positioning === 'custo'
       ? 1.15

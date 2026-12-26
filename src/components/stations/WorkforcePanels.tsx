@@ -1,3 +1,4 @@
+import {promotedPay} from '../../game/retention'
 import { RolePicker } from '../ui/RolePicker';
 import { ItemIcon } from '../ui/ItemIcon';
 import { useState } from 'react';
@@ -19,15 +20,46 @@ export function ManufacturingOrdersPanel(){
  return <section className={box}><h3 className="font-semibold">Ordens de fabricação</h3><p className="my-2 text-sm">Automático repõe o balcão e atende contratos, formando um lote por produto e dia. Por ordens fabrica somente a quantidade solicitada, em um lote identificado por ordem. A expedição separa os pallets por produto e destino. Abrir uma ordem ativa esse modo.</p><label>Modo <select className="bg-slate-800 p-2" value={mode} onChange={e=>dispatch({type:'SET_MANUFACTURING_MODE',mode:e.target.value as 'automatico'|'ordens'})}><option value="automatico">Automático</option><option value="ordens">Por ordens</option></select></label><form className="my-3 flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();dispatch({type:'CREATE_MANUFACTURING_ORDER',productId:product,quantity:Number(qty)});}}><select aria-label="Produto da ordem" className="max-w-full bg-slate-800 p-2" value={product} onChange={e=>setProduct(e.target.value)}>{products.map(p=><option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select><input aria-label="Quantidade da ordem" className="w-32 bg-slate-800 p-2" type="number" min="1" max="1000000" step="1" required value={qty} onChange={e=>setQty(e.target.value)}/><button className={button} disabled={!product}>Abrir ordem</button></form>{orders.length===0?<p className="text-sm">Nenhuma ordem aberta.</p>:<div className="max-h-64 overflow-auto">{[...orders].reverse().map(o=><div className="border-t border-slate-700 py-2 text-sm" key={o.id}><strong>{state.products.find(p=>p.id===o.productId)?.sku} · {o.id}</strong><p>{Math.floor(o.produced).toLocaleString('pt-BR')} / {o.quantity} un. · {o.status}{mode==='automatico'&&o.status==='aberta'?' (suspensa no modo automático)':''}</p><progress className="w-full" value={o.produced} max={o.quantity}/>{o.status==='aberta'&&<button className={button} onClick={()=>dispatch({type:'CANCEL_MANUFACTURING_ORDER',id:o.id})}>Cancelar saldo pendente</button>}</div>)}</div>}<p className="mt-2 text-xs">Às 17h, Supervisor/RH pode solicitar horas extras para ordens abertas e máquinas ligadas com operadores. A jornada normal permanece das 8h às 18h, conforme a escala.</p></section>;
 }
 export function CareerControls({employee:e}:{employee:Employee}){
- const {state,dispatch}=useGame();const [role,setRole]=useState<RoleId>(e.role);const career=state.workforce?.careers[e.id],level=career?.level??1;const cooldown=career?Math.max(0,7-(dayOf(state.hour)-career.lastChangeDay)):0;
- return <div className="mt-3 border-t border-slate-700 pt-3"><p className="text-xs">Carreira · nível {level}/3 · {cooldown?`Nova mudança em ${cooldown} dia(s)`:'Mudança disponível'}</p><div className="mt-2 flex flex-wrap gap-2"><button className={button} disabled={level>=3||cooldown>0||e.skill<40+level*15} onClick={()=>{if(window.confirm(`Promover ${e.name} ao nível ${level+1}? Salário: ${formatMoney(e.wage*1.1)}/h (+10%).`))dispatch({type:'PROMOTE_EMPLOYEE',employeeId:e.id});}}>Promover · +10% salário</button>
-  <details className="min-w-0 basis-full">
-    <summary className="cursor-pointer rounded border border-slate-600 p-2 text-sm">
-      Nova função · <ItemIcon id={role} size={32} />{ROLE_MODELS.find(r => r.roleId === role)?.name}
-    </summary>
-    <div className="mt-2">
-      <RolePicker label={`Nova função de ${e.name}`} value={role} onSelect={setRole} />
-    </div>
-  </details>
-  <button className={button} disabled={role===e.role||cooldown>0} onClick={()=>{const r=ROLE_MODELS.find(r=>r.roleId===role)!;if(window.confirm(`Alterar ${e.name} para ${r.name}? Salário: ${formatMoney(Math.max(e.wage,r.baseWage))}/h. A alocação como operador será removida; o nível volta a 1.`))dispatch({type:'CHANGE_ROLE',employeeId:e.id,role});}}>Mudar função</button></div><p className="mt-2 text-xs">Promoção exige perícia {level>=3?'máxima já alcançada':40+level*15}. Intervalo de 7 dias entre mudanças. Alterar função preserva perícia e salário, respeitando o piso do novo cargo.</p></div>;
+ const {state,dispatch}=useGame()
+ const [role,setRole]=useState<RoleId>(e.role)
+ const [confirm,setConfirm]=useState<'promotion'|'role'|null>(null)
+ const career=state.workforce?.careers[e.id]
+ const level=career?.level??1
+ const cooldown=career?Math.max(0,7-(dayOf(state.hour)-career.lastChangeDay)):0
+ const required=40+level*15
+ const nextRole=ROLE_MODELS.find(r=>r.roleId===role)!
+ const pay=promotedPay(e)
+ const canPromote=level<3&&!cooldown&&e.skill>=required
+ const canMove=role!==e.role&&!cooldown
+ const promoting=confirm==='promotion'
+ return <div className="mt-3 border-t border-slate-700 pt-3">
+   <p className="text-xs">Carreira · nível {level}/3 · {cooldown?`Nova mudança em ${cooldown} dia(s)`:level>=3?'Nível máximo':canPromote?'Promoção disponível':'Perícia insuficiente'}</p>
+   <div className="mt-2 flex flex-wrap gap-2">
+     {level<3 && <button type="button" className={button} disabled={!canPromote} onClick={()=>setConfirm('promotion')}>
+       Promover · {pay===e.wage?'teto salarial':formatMoney(pay)+'/h'}
+     </button>}
+     <details className="min-w-0 basis-full">
+       <summary className="cursor-pointer rounded border border-slate-600 p-2 text-sm">
+         Nova função · <ItemIcon id={role} size={32} />{nextRole.name}
+       </summary>
+       <div className="mt-2">
+         <RolePicker label={`Nova função de ${e.name}`} value={role} onSelect={value=>{setRole(value);setConfirm(null)}} />
+       </div>
+     </details>
+     <button type="button" className={button} disabled={!canMove} onClick={()=>setConfirm('role')}>Mudar função</button>
+   </div>
+   {confirm && <div className="my-2 rounded bg-slate-800 p-2 text-sm">
+     <p>{e.name} · {promoting?'Nível '+(level+1):nextRole.name+' · nível 1'} · {formatMoney(promoting?pay:Math.max(e.wage,nextRole.baseWage))}/h</p>
+     {!promoting && e.station && <p>A máquina ficará sem este operador.</p>}
+     <div className="mt-2 flex gap-2">
+       <button type="button" className={button} disabled={promoting?!canPromote:!canMove} onClick={()=>{
+         if(promoting) dispatch({type:'PROMOTE_EMPLOYEE',employeeId:e.id})
+         else dispatch({type:'CHANGE_ROLE',employeeId:e.id,role})
+         setConfirm(null)
+       }}>Confirmar</button>
+       <button type="button" className={button} onClick={()=>setConfirm(null)}>Cancelar</button>
+     </div>
+   </div>}
+   <p className="mt-2 text-xs">{level<3 && `Promoção exige perícia ${required} e aumenta o salário em até 10%. `}Intervalo de 7 dias entre mudanças. Trocar de função reinicia o nível e preserva o salário ou aplica a referência do novo cargo, se for maior.</p>
+ </div>
 }

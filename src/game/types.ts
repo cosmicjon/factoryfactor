@@ -191,6 +191,7 @@ export interface DelegationArea {
 }
 
 export interface Employee {
+  retention?: import("./retention").Retention;
   daysOff?: number[];
   breakHours?: 1 | 2;
   life?: import("./attributes").Life;

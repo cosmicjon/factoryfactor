@@ -121,7 +121,7 @@ export function schedule(s:GameState,tasks:Task[],station?:string,operation:Reco
       const level=s.workforce?.careers[e.id]?.level??1;
       const support=allowed[0]!==e.role;
       const used=occupied(e.id)+assigned.filter(v=>v.employeeId===e.id).reduce((n,v)=>n+v.minutes,0);
-      const factor=pace(e,t.job)*(support?1.25:1)*(1.15-e.skill/400+e.fatigue/200-(level-1)*.07);
+      const factor=pace(e,t.job)*(1+(e.retention?.delay??0))*(support?1.25:1)*(1.15-e.skill/400+e.fatigue/200-(level-1)*.07);
       const minutes=Math.ceil(effort*factor-1e-9);
       const priority=(previous?.employeeId===e.id?-1500:0)+(e.id===preferred?-1000:0)+(station&&station===e.station&&(t.job==='producao'||t.kanban==='pick')?-30:0)+allowed.indexOf(e.role)*20+used+e.fatigue/3-e.skill/10-profile(e.name).initiative/12;
       return {e,minutes,support,priority,used,factor};

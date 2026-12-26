@@ -1,5 +1,6 @@
 import {storageProblem} from './warehouse'
 import {configure,reconcile,type Mode} from './kanban'
+import {adjustPay} from './retention'
 import {ensure,profile,remember} from './attributes'
 import {departure} from './people'
 import {changePeriod,type Group,type Period} from './closing'
@@ -598,9 +599,8 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'SET_WAGE': {
       const employee = state.employees.find((e) => e.id === action.employeeId);
       if (!employee) return false;
-      const base = roleModel(employee.role).baseWage;
-      if(action.wage>employee.wage)remember(employee,state.hour,"Recebi um aumento!");
-      employee.wage = clamp(action.wage, base * 0.6, base * 3);
+      if(!adjustPay(state,employee,action.wage))return false;
+      pushEvent(state,employee.name+' · salário atualizado para R$ '+employee.wage.toFixed(2).replace('.',',')+'/h.','info');
       return true;
     }
 
