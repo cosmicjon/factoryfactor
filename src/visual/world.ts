@@ -1,3 +1,11 @@
+import {exterior} from './exterior'
+import {lotOrigin} from '../game/modular'
+import {Stride} from './stride'
+import {materialBins} from './warehouse-layout'
+import {shelves,stored,volume,capacity} from '../game/kanban'
+import {SpeechLayer,gesture} from './employeeVisual'
+import {visibleFrom,travel,waitingAtCounter,isCounterExit,dropPhase} from './pallet-timing';
+import {ActivityCamera,activityNames,lens,type Shot} from './activity-camera';
 import {replayClock,floorObstacles,itinerary,loadRoute,tripPhase,withApproaches} from './walking';
 import {assemblyPose,ease,supplyRoute} from './production-animation';
 import {tripCount,sceneSchedule,receivingPath,sampleReceiving,parking} from './receiving';
@@ -12,13 +20,15 @@ import { equipmentModel, itemModel, TICK_MS } from '../game/content';
 import { equipmentReport, isDayShift } from '../game/selectors';
 import { ROLE_COLORS, machinePoint, stockPoint, employeePlace, sectorSummary, amount, type Frame, type Point, type Flow } from './model';
 import { CanvasSceneRenderer } from './canvas-renderer';
-import { DOCKS, shipmentPosition, type CargoStyle } from './dock-layout';
+import { DOCKS, type CargoStyle } from './dock-layout';
 import { productPackaging } from '../game/finished-goods';
 import { rackFrame, frameHeight, supportY } from './rack-frame';
 import { expeditionPallets, EXPEDITION_ZONES, lotName, type PalletPosition } from './expedition-model';
-import { FinanceScene } from './finance-scene';
+import {mood} from '../game/pickups'
+import {bays as dockNumbers,visits,pose,spaces,stall,gateOpening} from './yard';
 import { MetricsScene } from './metrics-scene';
 import type { ChartId } from './metrics-model';
+import {plot,point,parts,inventory,home} from "../game/modular";
 import { floorPlan, plantAreas, productionSlotPoint, laboratoryPoint, RACK_STREET_X } from './plant-layout';
 import { getCachedModel, preloadModels } from './models/loader';
 import { recolorModel } from './models/recolor';
@@ -194,20 +204,112 @@ function mergeStatic(group:THREE.Group){
  originals.forEach(o=>o.removeFromParent());for(const [m,geos]of batches){const geo=mergeGeometries(geos);geos.forEach(g=>g.dispose());if(geo){const mesh=new THREE.Mesh(geo,m);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.ownedGeometry=true;group.add(mesh);}}
 }
 export class FactoryWorld {
+ follow=false;
+ followIds?:Set<string>;
+ director=new ActivityCamera();
+ onManual=()=>{};
+ onShot=(_title:string)=>{};
+ onGuideMove=(_job:string,_hour:number)=>{};
+ private lastGuideMove='';
+ guideJob?:string;
+ private guideProgress(p:number,s:GameState){
+   const job=this.guideJob;
+   if(!job||!s.guide||s.paused||s.tutorialCompleted)return;
+   const mark=s.hour+':'+job;
+   if(this.lastGuideMove===mark)return;
+   const key=job==='recebimento'?s.guide.steel:job==='material'||job==='producao'?'sup-100':s.guide.contract;
+   const motions=this.moving.filter(m=>!m.partial&&m.flow.kind===job&&(m.flow.taskKey??m.flow.contractId??m.flow.itemId)===key);
+   if(motions.length&&motions.every(m=>p>=m.delay+m.duration)){
+     this.lastGuideMove=mark;
+     this.onGuideMove(job,s.hour);
+   }
+ }
+ private shotTitle='';
+ private readonly ahead=new THREE.Vector3();
+ private readonly behind=new THREE.Vector3();
+ private tracked=false;
+ private overviewZ=1;
+ private interrupt=()=>{
+   if(this.follow){this.follow=false;this.onManual();}
+ };
+ private drag=(e:PointerEvent)=>{
+   if(e.buttons && (e.isPrimary===false||Math.hypot(e.clientX-this.pointerStart.x,e.clientY-this.pointerStart.y)>4))this.interrupt();
+ };
+ private direct(p:number,dt:number){
+   if(!this.follow||!this.state||!this.frame){
+     this.tracked=false;
+     return;
+   }
+   const s=this.state, focus=this.frame.focus;
+   const shots:Shot[]=[];
+   const trackedId=this.guideJob==='cliente'?s.guide?.shipment:this.guideJob==='recebimento'?s.guide?.steel:undefined;
+   const truck=trackedId&&this.routeVehicles.find(v=>v.shipment===trackedId);
+   if(truck){
+     const {x,z}=truck.group.position;
+     shots.push({id:truck.shipment,point:[x,z],title:this.guideJob==='cliente'?'Viagem ao cliente':'Chegada do aço',priority:8});
+   }
+   for(const m of this.moving){
+     const f=m.flow;
+     if(focus&&!this.followIds?.has(f.id))continue;
+     const building=!!m.line?.root.visible;
+     if(!building && (p<m.delay||p>=m.delay+m.duration))continue;
+     const handler=this.actors.find(a=>s.employees[a.index]?.id===f.employeeId);
+     if(!handler&&!building)continue;
+     const pos=m.group.visible?m.group.position:handler?.group.position;
+     const point:Point=building||!pos?f.from:[pos.x,pos.z];
+     const priority=f.kind===this.guideJob?10:f.kind==='recebimento'||f.kind==='entrega'?5:f.kind==='reserva'?4:building?3:2;
+     const phase=(p-m.delay)/m.duration;
+     const title=waitingAtCounter(f,phase)?'Aguardando retirada · Doca 3':
+       isCounterExit(f)&&phase>=.74?'Saída · Doca 3':building?'Fabricação':activityNames[f.kind];
+     shots.push({id:f.id,point,title,priority});
+   }
+   if(!focus&&!shots.length){
+     for(const actor of this.actors){
+       const body=actor.track.at(p,s.skipUntilHour===undefined);
+       if(body.paper||body.mode==='walk'||body.mode==='drive'||body.mode==='lift'||body.mode==='cart'){
+         shots.push({id:s.employees[actor.index].id,point:body.point,title:body.paper?'Envio de ordem':'Deslocamento',priority:1});
+       }
+     }
+   }
+   const shot=this.director.choose(shots,dt,focus?.point);
+   const title=shot?.title??'Aguardando atividade';
+   if(title!==this.shotTitle){this.shotTitle=title;this.onShot(title);}
+   this.tracked=!!shot;
+   const [x,z]=shot?.point??[0,this.overviewZ];
+   const target=this.controls.target;
+   const delta=new THREE.Vector3(x,shot?1:0,z).sub(target);
+   const distance=delta.length();
+   const zoom=shot?lens(this.camera.right-this.camera.left,this.camera.top-this.camera.bottom,distance,s.speed):1;
+   const rate=1-Math.exp(-dt*(distance>10?3.8:6));
+   delta.multiplyScalar(rate);
+   target.add(delta);
+   this.camera.position.add(delta);
+   this.camera.zoom+=(zoom-this.camera.zoom)*(1-Math.exp(-dt*3));
+   this.camera.updateProjectionMatrix();
+ }
+ resetTracking(){
+   this.director=new ActivityCamera();
+   this.shotTitle='';
+   this.tracked=false;
+ }
  clock?:import('../game/hour-clock').HourClock;
  mode='3D';scene=new THREE.Scene();camera:THREE.OrthographicCamera;renderer:THREE.WebGLRenderer|CanvasSceneRenderer;controls:OrbitControls;
- financial=new FinanceScene({box,cylinder,label,clear:clearGroup});
+ private yardStep:(p:number)=>void=()=>{};
+ private yardStatus='';
  metrics=new MetricsScene();
  root=new THREE.Group();fixed=new THREE.Group();dynamic=new THREE.Group();tags=new THREE.Group();cargo=new THREE.Group();
  focusedUnit='';layoutKey='';visualKey='';state:GameState|null=null;frame:Frame|null=null;labels=true;elapsed=0;lastTime=0;raf=0;resizeObserver:ResizeObserver;disposed=false;
- routeVehicles:{group:THREE.Group;start:THREE.Vector3;end:THREE.Vector3}[]=[];
+ routeVehicles:{shipment:string;group:THREE.Group;start:THREE.Vector3;end:THREE.Vector3}[]=[];
  forkliftLayer=new THREE.Group();forklifts=new ForkliftFleetManager(this.forkliftLayer);
- arrivals:{group:THREE.Group;time:number}[]=[];
+ arrivals:{group:THREE.Group;time:number;until?:number}[]=[];
+ private priorPallets:PalletPosition[]=[];
+
  unloading?:ReturnType<typeof createForkliftRig>;
- receivingTruck?:THREE.Group;
- moving:{fabrication:number;line?:ReturnType<typeof assembly>;figure:THREE.Group;partial:boolean;path?:ReturnType<typeof receivingPath>;trips:number;group:THREE.Group;flow:Flow;delay:number;duration:number;tag:THREE.Sprite}[]=[];
- actors:{paper:THREE.Group;stripe:THREE.Mesh;group:THREE.Group;arms:THREE.Mesh[];legs:THREE.Mesh[];track:ReturnType<typeof itinerary>;station:Point;role:string;task:string;index:number}[]=[];
+
+ moving:{route:ReturnType<typeof prepareRoute>;waitTag?:THREE.Sprite;pickupAt?:number;fabrication:number;line?:ReturnType<typeof assembly>;figure:THREE.Group;partial:boolean;path?:ReturnType<typeof receivingPath>;trips:number;group:THREE.Group;flow:Flow;delay:number;duration:number;tag:THREE.Sprite}[]=[];
+ actors:{stride:Stride;paper:THREE.Group;stripe:THREE.Mesh;group:THREE.Group;arms:THREE.Mesh[];legs:THREE.Mesh[];track:ReturnType<typeof itinerary>;station:Point;role:string;task:string;index:number}[]=[];
  machines:{part?:THREE.Mesh;base?:number;id:string;rotor?:THREE.Object3D}[]=[];
+ speech=new SpeechLayer();
  motionTime=(p:number)=>p;
  positions=new Map<string,Point>();pickables:THREE.Mesh[]=[];pointerStart={x:0,y:0};sun:THREE.DirectionalLight;hemisphere:THREE.HemisphereLight;
  constructor(public host:HTMLDivElement,public onSelect:(id:ViewId)=>void,public onChart:(id:ChartId)=>void=()=>{},public onInspect:(id:string)=>void=()=>{}){
@@ -217,29 +319,33 @@ export class FactoryWorld {
   catch{this.renderer=new CanvasSceneRenderer();this.mode='isometric';}
   host.appendChild(this.renderer.domElement);this.renderer.domElement.style.touchAction='none';
   this.controls=new OrbitControls(this.camera,this.renderer.domElement);this.controls.enableDamping=true;this.controls.dampingFactor=.09;this.controls.minPolarAngle=.12;this.controls.maxPolarAngle=Math.PI/2.35;this.controls.minZoom=.55;this.controls.maxZoom=8;this.controls.maxDistance=120;this.controls.target.set(0,0,1);this.controls.rotateSpeed=.65;this.controls.zoomSpeed=.8;
-  this.scene.add(this.root);this.root.add(this.fixed,this.dynamic,this.tags,this.cargo,this.forkliftLayer,this.financial.root,this.metrics.root);
+  this.scene.add(this.root);this.root.add(this.fixed,this.dynamic,this.tags,this.cargo,this.forkliftLayer,this.metrics.root);
   this.hemisphere=new THREE.HemisphereLight('#f8fcff','#9aa4a0',1.65);this.scene.add(this.hemisphere);
   this.sun=new THREE.DirectionalLight('#fff4dc',2.2);this.sun.position.set(-28,48,-22);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-45,right:45,top:45,bottom:-45,near:.5,far:100});this.sun.shadow.bias=-.001;this.sun.shadow.normalBias=.035;this.sun.shadow.radius=3;this.scene.add(this.sun,this.sun.target);
   this.buildFixed();mergeStatic(this.fixed);
   // Load optimized GLBs in the background. The current procedural scene remains
   // immediately available and is rebuilt only after assets have resolved.
   void preloadModels(['env:wall','env:pillar','dock:bay','vehicle:forklift']).then(()=>{if(!this.disposed&&this.state&&this.frame){this.layoutKey='';this.visualKey='';this.update(this.state,this.frame,this.labels);}});
+  this.renderer.domElement.addEventListener('wheel',this.interrupt,{passive:true});
+  this.renderer.domElement.addEventListener('pointermove',this.drag);
   this.renderer.domElement.addEventListener('pointerdown',this.pointerDown);this.renderer.domElement.addEventListener('pointerup',this.pointerUp);
   this.renderer.domElement.addEventListener('webglcontextlost',this.contextLost);
   this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.resize();this.animate(0);
  }
  contextLost=(e:Event)=>{e.preventDefault();if(this.renderer instanceof CanvasSceneRenderer)return;const old=this.renderer;const canvas=old.domElement;canvas.removeEventListener('pointerdown',this.pointerDown);canvas.removeEventListener('pointerup',this.pointerUp);canvas.removeEventListener('webglcontextlost',this.contextLost);this.controls.dispose();old.dispose();canvas.remove();this.renderer=new CanvasSceneRenderer();this.mode='isometric';this.host.appendChild(this.renderer.domElement);this.controls=new OrbitControls(this.camera,this.renderer.domElement);this.controls.target.set(0,0,1);this.renderer.domElement.addEventListener('pointerdown',this.pointerDown);this.renderer.domElement.addEventListener('pointerup',this.pointerUp);this.resize();};
  centerZ(){return this.state?floorPlan(this.state,this.frame?.pendingSales).centerZ:1;}
- resize(){const w=this.host.clientWidth,h=this.host.clientHeight;if(!w||!h)return;this.renderer.setSize(w,h);const aspect=w/h;const plan=this.state?floorPlan(this.state,this.frame?.pendingSales):null;const depth=plan?.depth??38;const extent=Math.max(43,0.53*(depth+64));const height=Math.max(extent,(.72*(70+depth))/aspect);this.camera.left=-height*aspect/2;this.camera.right=height*aspect/2;this.camera.top=height/2;this.camera.bottom=-height/2;this.camera.updateProjectionMatrix();const center=plan?.centerZ??1;this.sun.target.position.set(0,0,center);this.sun.position.set(-28,48,center-22);const shadowSize=Math.max(45,depth*.72);Object.assign(this.sun.shadow.camera,{left:-shadowSize,right:shadowSize,top:shadowSize,bottom:-shadowSize,far:Math.max(100,depth+60)});this.sun.shadow.camera.updateProjectionMatrix();}
+ resize(){const w=this.host.clientWidth,h=this.host.clientHeight;if(!w||!h)return;this.renderer.setSize(w,h);const aspect=w/h;const plan=this.state?floorPlan(this.state,this.frame?.pendingSales):null;const depth=plan?.depth??38;const extent=54+.47*(depth-38);const height=Math.max(extent,(81+.99*(depth-38))/aspect);this.camera.left=-height*aspect/2;this.camera.right=height*aspect/2;this.camera.top=height/2;this.camera.bottom=-height/2;this.camera.updateProjectionMatrix();const center=plan?.centerZ??1;this.overviewZ=center;this.sun.target.position.set(0,0,center);this.sun.position.set(-28,48,center-22);const shadowSize=Math.max(60,depth*.72);Object.assign(this.sun.shadow.camera,{left:-shadowSize,right:shadowSize,top:shadowSize,bottom:-shadowSize,far:Math.max(100,depth+60)});this.sun.shadow.camera.updateProjectionMatrix();}
  pointerDown=(e:PointerEvent)=>{this.pointerStart={x:e.clientX,y:e.clientY};};
  pointerUp=(e:PointerEvent)=>{if(Math.hypot(e.clientX-this.pointerStart.x,e.clientY-this.pointerStart.y)>7)return;const r=this.renderer.domElement.getBoundingClientRect();const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),this.camera);const chart=ray.intersectObjects(this.metrics.chartMeshes,false)[0];if(chart){this.onChart(chart.object.userData.chartId);return;}const hit=ray.intersectObjects(this.pickables,false)[0];if(hit?.object.userData.inspect)this.onInspect(hit.object.userData.inspect);else if(hit)this.onSelect(hit.object.userData.sector);};
  command(type:WorldCommand){
   if(type==='zoomIn')this.camera.zoom=Math.min(8,this.camera.zoom*1.2);
   if(type==='zoomOut')this.camera.zoom=Math.max(.55,this.camera.zoom/1.2);
-  if(type==='home'){this.focusedUnit='';this.camera.position.set(48,48,this.centerZ()+48);this.camera.zoom=1;this.controls.target.set(0,0,this.centerZ());this.resize();}
+  if(type==='home'){this.focusedUnit='';this.camera.position.set(65,30,this.centerZ()-13);this.camera.zoom=1;this.controls.target.set(0,0,this.centerZ());this.resize();}
   if(type==='top'){const z=this.controls.target.z;this.camera.position.set(this.controls.target.x,100,z+.1);}
   if(type==='rotate'){const p=this.camera.position.clone().sub(this.controls.target);p.applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/2);this.camera.position.copy(p.add(this.controls.target));}
-  if(type.startsWith('plant:')&&this.state){const area=plantAreas(this.state).find(unit=>unit.id===type.slice(6));if(area){this.focusedUnit=area.id;this.controls.target.set(0,0,area.center[1]);this.camera.position.set(24,28,area.center[1]+30);this.camera.zoom=Math.max(1,Math.min(8,(this.camera.top-this.camera.bottom)/Math.max(26,area.south-area.north+12)));}}
+  if(type.startsWith('plant:')&&this.state){const land=plot(this.state.properties.find(u=>u.id===type.slice(6))?.propertyId||'')
+  if(land){this.focusedUnit=type.slice(6);this.controls.target.set(land.x,0,land.z);this.camera.position.set(land.x+24,28,land.z+30);this.camera.zoom=Math.max(.7,(this.camera.top-this.camera.bottom)/36)}
+  const area=plantAreas(this.state).find(unit=>unit.id===type.slice(6));if(area){this.focusedUnit=area.id;this.controls.target.set(0,0,area.center[1]);this.camera.position.set(24,28,area.center[1]+30);this.camera.zoom=Math.max(1,Math.min(8,(this.camera.top-this.camera.bottom)/Math.max(26,area.south-area.north+12)));}}
   this.camera.updateProjectionMatrix();this.controls.update();
  }
  clearFixed(){
@@ -248,10 +354,41 @@ export class FactoryWorld {
  }
  buildFixed(){if(!this.state)return;const g=this.fixed,layout=floorPlan(this.state,this.frame?.pendingSales);const {north,depth,centerZ}=layout;
   box(g,0,-.88,centerZ,58,.4,depth+5,'#9da7a5');box(g,0,-.53,centerZ,56,.32,depth+3,'#f1f2eb');box(g,0,-.26,centerZ,54,.22,depth,'#d5d9d3');
+  const links=new Set<string>()
+  for(const unit of this.state.properties){
+    const p=plot(unit.propertyId);if(!p)continue
+    box(g,p.x,-.42,p.z,24,.46,20,'#99aa92')
+    if(Math.abs(p.x)===lotOrigin){
+      const sx=Math.sign(p.x),sz=Math.sign(p.z)
+      links.add(sx+':'+sz)
+      box(g,sx*53,-.17,16*sz,2,.18,3,'#879193')
+      for(const a of [-1,1])box(g,sx*40.5,.015,16*sz+a*1.1,27,.024,.08,SAFETY)
+    }
+    for(const z of [-9.8,9.8])box(g,p.x,-.14,p.z+z,24,.05,.12,'#ffda80')
+    floorLabel(g,p.name,p.x,p.z+9.4,6,'#254d48')
+  }
+  for(const c of inventory(this.state)){
+    const [x,z]=point(c),color=parts[c.k][2]
+    if(c.k==='locker')cabinet(g,x,z,'#786593')
+    if(c.k==='shelf'){
+     const shelf=new THREE.Group();g.add(shelf);shelf.position.set(x,0,z);shelf.rotation.y=c.r*Math.PI/2
+     for(const dx of [-1.6,1.6])for(const dz of [-.55,.55])box(shelf,dx,1,dz,.1,2,.1,'#345372')
+     for(const y of [.2,1,1.8]){box(shelf,0,y,0,3.35,.1,1.2,'#557896');}
+    }
+    if(c.lot===home)box(g,x,.034,z,5.87,.02,5.87,c.k==='bay'?'#c7ded7':c.k==='rack'?'#e3d5ba':'#d0d9de')
+    else box(g,x,-.11,z,5.99,.18,5.99,'#dce3df')
+    box(g,x,.06,z+2.86,5.9,.035,.15,color)
+    if(c.k==='wall')box(g,x,1,z,5.5,2,.2,color).rotation.y=c.r*Math.PI/2
+    if(c.k==='gate'){
+      for(const d of [-2.4,2.4])box(g,x+(c.r%2?0:d),1.5,z+(c.r%2?d:0),.24,3,.24,color)
+      box(g,x,3,z,5,.25,.22,color).rotation.y=c.r*Math.PI/2
+    }
+    if(c.k!=='rack')floorLabel(g,parts[c.k][0],x,z+2.3,4,color)
+  }
   // A modular concrete slab with fine joints: geometry instead of a flat image.
   for(let x=-26;x<=26;x+=2.8)box(g,x,-.135,centerZ,.027,.014,depth,'#aeb8b4');
   for(let z=north+1.4;z<19;z+=2.8)box(g,0,-.135,z,54,.014,.027,'#aeb8b4');
-  box(g,0,-.25,20,68,.12,6,'#777f7d');for(let x=-30;x<31;x+=4)box(g,x,-.17,20,2,.02,.12,'#f7f6ee');for(const zz of [17.2,22.8])box(g,0,-.17,zz,68,.02,.075,'#d6d8cc');
+  exterior(g,north,box,links)
   box(g,0,.05,north,54,.32,.35,NAVY);box(g,-27,.05,centerZ,.35,.32,depth,NAVY);box(g,27,.05,centerZ,.35,.32,depth,NAVY);
   // The shell encloses the whole occupied plan, including capacity reserved
   // for acquired properties, extra racks, finished goods and laboratories.
@@ -263,8 +400,19 @@ export class FactoryWorld {
   for(let x=-23;x<=23;x+=6){box(g,x,2.05,north+.49,2.6,.68,.10,'#a3b9b9');box(g,x,2.05,north+.56,2.36,.49,.04,'#cde3e2');for(const xx of [x-.4,x+.4])box(g,xx,2.05,north+.60,.045,.53,.045,WHITE);}
   box(g,0,2.8,north+.3,54,.12,.42,'#f2f4ed');
   const sideWall=(x:number,start:number,end:number,h:number)=>{if(end>start)partition(g,x,(start+end)/2,.33,end-start,h);};
-  sideWall(-26.8,north,0.2,2.65);sideWall(-26.8,5.8,18.4,2.65);
-  sideWall(26.8,north,-8.8,.68);sideWall(26.8,-3.2,2.2,.68);sideWall(26.8,7.8,18.4,.68);
+  for(const sign of [-1,1]){
+    const gaps=sign===-1?[[.2,5.8]]:[[-8.8,-3.2],[2.2,7.8]]
+    for(const unit of this.state.properties){
+      const p=plot(unit.propertyId)
+      if(p&&p.x===lotOrigin*sign)gaps.push([Math.sign(p.z)*16-1.25,Math.sign(p.z)*16+1.25])
+    }
+    let start=north
+    for(const [a,b] of gaps.sort((a,b)=>a[0]-b[0])){
+      sideWall(26.8*sign,start,a,sign<0?2.65:.68)
+      start=Math.max(start,b)
+    }
+    sideWall(26.8*sign,start,18.4,sign<0?2.65:.68)
+  }
   partition(g,0,18.7,53.6,.37,.54);
   for(const x of [-26,26])for(let z=north+1;z<17;z+=10){const pillar=buildEnvironmentProp('env:pillar',{x,z});if(pillar)g.add(pillar);else{box(g,x,2,z,.36,4,.36,'#7f9bab');box(g,x,.4,z,.52,.8,.52,'#e4b246');}}
   for(const sector of layout.sectors){const [x,z]=sector.center,[w,d]=sector.size;box(g,x,-.06,z,w,.08,d,sector.id==='producao'?'#d2d9d4':sector.id==='estoque'?'#d9dad0':sector.id==='logistica'?'#d6ddda':sector.id==='pd'?'#d2e7e7':'#e5e5db');
@@ -284,9 +432,11 @@ export class FactoryWorld {
   };
   const state=this.state;
   state.equipment.forEach((e,i)=>inspectBox(e.id,machinePoint(i,state),3.3,2.1));
-  for(let i=0;i<layout.rackCount;i++)inspectBox('stock-'+i,stockPoint(i),3.6,1.6);
-  // One item per live rack; empty rack bays reserve purchased capacity.
-  for(let i=0;i<layout.rackCount;i++){const [x,z]=stockPoint(i);
+  const bins=materialBins(this.state)
+  bins.forEach((b,i)=>inspectBox('stock-'+i,b.point,3.6,1.6))
+  for(const b of bins){
+   if(b.cell?.k==='locker')continue
+   const [x,z]=b.point
    for(const xx of [x-1.65,x+1.65])for(const zz of [z-.68,z+.68]){box(g,xx,1.55,zz,.13,3.1,.13,'#466b7d');box(g,xx,.2,zz,.24,.4,.24,SAFETY);}
    for(const y of [.35,1.55,2.8]){box(g,x,y,z,3.32,.1,1.3,'#c6af8d');for(const zz of [z-.69,z+.69])box(g,x,y,zz,3.48,.17,.12,'#cf934c');}
    for(const xx of [x-1.6,x+1.6]){const brace=box(g,xx,1.56,z,.09,2.52,.08,'#77929a');brace.rotation.x=.54;}
@@ -308,7 +458,7 @@ export class FactoryWorld {
   for(const [index,area] of layout.areas.entries()){
    box(g,0,-.001,area.center[1],18.8,.022,area.south-area.north-.18,index%2?'#cbd6d1':'#d8dfda');
    box(g,0,.02,area.north,19,.035,.13,'#558d89');
-   for(let slot=0;slot<area.slots;slot++){const [x,z]=productionSlotPoint(area.firstSlot+slot);for(const zz of [z-1.35,z+1.35])box(g,x,.045,zz,3.8,.02,.06,'#e3b84b');for(const xx of [x-1.9,x+1.9])box(g,xx,.045,z,.06,.02,2.7,'#e3b84b');}
+   for(let slot=0;slot<area.slots;slot++){const [x,z]=index===0?point(inventory(this.state).filter(c=>c.lot===home&&c.k==='bay')[slot]):productionSlotPoint(area.firstSlot+slot);for(const zz of [z-1.35,z+1.35])box(g,x,.045,zz,3.8,.02,.06,'#e3b84b');for(const xx of [x-1.9,x+1.9])box(g,xx,.045,z,.06,.02,2.7,'#e3b84b');}
   }
   // Offices are work areas, not extra purchased machines or fictitious staff.
   for(const [x,w] of [[-17,12],[-3,12],[11,12]]){partition(g,x-1.3,8.1,w-2.6,.20,1.53);partition(g,x-w/2,10.0,.20,3.75,1.18);}
@@ -319,7 +469,32 @@ export class FactoryWorld {
   box(g,-7,1.1,9.5,.9,2.2,.75,NAVY);box(g,-7,1.35,9.89,.5,.8,.025,'#608ea3');
   // Three physical, numbered docks on the side walls. Their colors and paths
   // match receiving, contract shipment and counter shipment respectively.
-  box(g,-29.5,-.17,10,7,.12,23,'#909995');box(g,29.5,-.17,4.5,7,.12,31,'#909995');
+
+  for(const n of dockNumbers){
+   const side=n===1?-1:1,z=DOCKS[n].point[1];
+   const accent=n===3?'#41d9b3':DOCKS[n].color
+   box(g,side*34.75,-.06,z,17.5,.09,10.95,'#536369');
+   for(let i=0;i<spaces;i++){
+    const {x,shift}=stall(i),row=z+shift;
+    box(g,side*x,.01,row,5.12,.025,2.78,'#364b54');
+    for(const edge of [-1,1])box(g,side*x,.04,row+edge*1.37,5.12,.025,.08,'#dae5de');
+    box(g,side*(x-2.4),.09,row,.19,.17,2.65,accent);
+    floorLabel(g,'D'+n+'  /  0'+(i+1),side*x,row,3.5,'#eaf2f4');
+    for(const end of [-1,1])box(g,side*(x-2.4),.185,row+end*.83,.2,.025,.45,'#152f39');
+   }
+   for(const sign of [-1,1]){
+    box(g,side*35,.01,z+sign*2.1,16.7,.03,.1,accent)
+    for(let j=0;j<8;j++)box(g,side*(27+j*2.1),.1,z+sign*5.39,2.05,.21,.15,j%2?'#ecb74e':'#263840')
+    const lamp=side*43
+    cylinder(g,lamp,1.56,z+sign*4.9,.075,3.1,NAVY)
+    box(g,lamp,3.12,z+sign*4.9,.55,.22,.45,'#fff1b4')
+   }
+   for(const x of [32,40])for(const sign of [-1,1]){
+    const mark=box(g,side*x,.03,z+sign*.33,.94,.02,.14,'#dceae6')
+    mark.rotation.y=side*sign*.74
+   }
+   floorLabel(g,['ENTRADA','CONTRATOS','BALCÃO'][n-1],side*36,z,5.7,accent)
+  }
   for(const d of Object.values(DOCKS)){const [x,z]=d.point,side=d.number===1?-1:1;for(const zz of [z-2.65,z+2.65])box(g,x+side*3.1,.015,zz,5.7,.025,.10,SAFETY);
   for(let i=0;i<7;i++){const stripe=box(g,x-side*.8+i*side*.32,.047,z+2.38,.15,.023,.4,'#3d5054');stripe.rotation.y=-.55;}}
   for(const d of Object.values(DOCKS)){
@@ -339,13 +514,13 @@ export class FactoryWorld {
   for(let i=0;i<6;i++)box(g,-7.75+i*.3,1.7,1.69,.08,.5,.08,'#d4e0e3');
  }
  update(s:GameState,f:Frame,labels:boolean){
-  this.financial.update(this.state,s);
+
   this.metrics.update(s,f);
-  const key=JSON.stringify([f.focus,s.hour,s.equipment,s.employees,s.stock,s.vehicles,s.shipments,s.finishedGoods,s.finishedLots,s.laboratories,s.research,s.cash,s.candidates,s.contracts,s.activeCampaigns,s.activeMarkets,s.activeInitiatives,s.properties,s.storageExpansion,f.pendingSales,f.dispatchOpen,labels]);
+  const key=JSON.stringify([f.focus,s.counterQuotes,s.hour,s.equipment,s.employees,s.stock,s.vehicles,s.shipments,s.finishedGoods,s.finishedLots,s.laboratories,s.research,s.cash,s.candidates,s.contracts,s.activeCampaigns,s.activeMarkets,s.activeInitiatives,s.properties,s.slotOrder,s.modules,s.storageExpansion,f.pendingSales,f.dispatchOpen,labels]);
   if(key===this.visualKey){this.state=s;this.frame=f;this.labels=labels;this.tags.visible=labels;return;}this.visualKey=key;
   const oldActors=new Map(this.actors.map(a=>[this.state?.employees[a.index]?.id,a]));
   const priorState=this.state,priorFrame=this.frame;const newHour=!this.frame||this.frame.hour!==f.hour;this.state=s;this.frame=f;this.labels=labels;
-  const layout=floorPlan(s,f.pendingSales);const layoutKey=JSON.stringify([s.equipment.map(e=>e.id),layout.north,layout.rackCount,layout.researchZ,layout.areas,layout.sectors,layout.palletRacks]);
+  const layout=floorPlan(s,f.pendingSales);const layoutKey=JSON.stringify([s.equipment.map(e=>e.id),s.properties,s.slotOrder,s.modules,layout.north,layout.rackCount,layout.researchZ,layout.areas,layout.sectors,layout.palletRacks]);
   if(layoutKey!==this.layoutKey){this.layoutKey=layoutKey;this.clearFixed();this.buildFixed();mergeStatic(this.fixed);this.resize();if(this.focusedUnit&&layout.areas.some(area=>area.id===this.focusedUnit))this.command(`plant:${this.focusedUnit}`);else if(!priorState)this.command('home');else{const shift=layout.centerZ-floorPlan(priorState,priorFrame?.pendingSales).centerZ;this.camera.position.z+=shift;this.controls.target.z+=shift;}}
   // Keep the same character and limbs across ticks, even when roster order changes.
   for(const [id,actor] of oldActors){
@@ -372,8 +547,10 @@ export class FactoryWorld {
   for(const d of Object.values(DOCKS)){const tag=label(this.tags,d.label,d.point[0],3.3,d.point[1],'#f4f8fa',d.number===1?'#8a662b':d.number===2?'#355e90':'#8a623a');tag.userData.detail=false;tag.userData.dock=true;}
   for(const sec of layout.sectors){const tag=label(this.tags,sec.name.toUpperCase(),sec.center[0],4.9,sec.center[1]-sec.size[1]/2+.5,'#f4f8fa',sec.id==='producao'?'#11665f':'#263f50',sec.id==='producao'?10:8.4);tag.visible=labels;tag.userData.detail=false;}
   for(const area of layout.areas){if(labels){const tag=label(this.tags,`${area.name} · ${area.equipmentCount}/${area.slots} máquinas`,0,3.9,area.north+.4,'#effaf8','#29645f',9);tag.userData.detail=false;}}
-  if(labels)for(const rack of layout.palletRacks)label(this.tags,`${rack.id.replace('rack-','PP-')} · Rua ${rack.street}`,rack.point[0],frameHeight+.4,rack.point[1],'#f4f8fa','#416d88',3.5);
+  if(labels)for(const rack of layout.palletRacks)label(this.tags,`${rack.id.replace('rack-','PP-')} · Rua ${rack.street}`,rack.point[0],frameHeight+.4,rack.point[1],'#f4f8fa','#416d88',3.5).userData.rack=true;
   s.equipment.forEach((eq,i)=>{const [x,z]=machinePoint(i,s);const model=equipmentModel(eq.modelId);const sub=new THREE.Group();sub.position.set(x,0,z);g.add(sub);
+   const cell=inventory(s).filter(c=>c.k==='bay').find(c=>{const p=point(c);return p[0]===x&&p[1]===z})
+   if(cell)sub.rotation.y=cell.r*Math.PI/2;
    const color=eq.status==='quebrado'?'#b96c65':eq.status==='manutencao'?'#ce9a4c':eq.modelId==='prensa-pm100'?'#d29555':model.tag==='manual'?'#559f9b':model.tag==='usinagem'?'#438b8d':'#c9756c';
    const machineAsset=getCachedModel('production-machine');
    if(machineAsset){
@@ -409,6 +586,7 @@ export class FactoryWorld {
    if(labels){label(this.tags,model.name,x,3.7,z,'#f5f8fa','#263f50',5.3);label(this.tags,`${Math.round(eq.integrity)}% · ${status}`,x,3.12,z,'#263f50','#edf3f4',5.3);}
   });
   const replay=withApproaches(sceneSchedule(s,f.flows),s);
+  this.speech.reset(s,replay.notices??[]);
   const blocks=floorObstacles(s);
   const activeIds=new Set(s.employees.map(e=>e.id));for(const id of this.positions.keys())if(!activeIds.has(id))this.positions.delete(id);
   s.employees.forEach((e,i)=>{const place=employeePlace(s,i);if(!place.working){this.positions.delete(e.id);return;}
@@ -433,15 +611,30 @@ export class FactoryWorld {
    box(paper,0,0,0,.56,.68,.045,'#fcf8df');
    const stripe=box(paper,0,.19,0,.57,.19,.058,'#087f76');
    for(const y of [0,-.1,-.2])box(paper,0,y,0,.36,.025,.05,'#405367');
-   this.actors.push({paper,stripe,group:sub,arms:parts.arms,legs:parts.legs,track,station:place.point,role:e.role,task:place.task,index:i});const tag=label(sub,`${e.name} · ${roleModelName(e.role)}`,0,2,0);tag.userData.detail=true;tag.userData.crew=true;});
+   this.actors.push({stride:new Stride(),paper,stripe,group:sub,arms:parts.arms,legs:parts.legs,track,station:place.point,role:e.role,task:place.task,index:i});const tag=label(sub,`${e.name} · ${roleModelName(e.role)}${s.administration?.work.some(w=>w.hour===s.hour&&w.employee===e.id)?" · "+place.task:""}`,0,2,0);tag.userData.detail=true;tag.userData.crew=true;});
 
+  shelves(s).forEach((c,i)=>{
+    const [x,z]=point(c),contents=s.kanban?.bins[i]??{},load=volume(contents)
+    const body=new THREE.Group();g.add(body);body.position.set(x,0,z);body.rotation.y=c.r*Math.PI/2
+    for(let j=0;j<Math.ceil(9*load/capacity-1e-8);j++)box(body,j%3-1,.46+.8*Math.floor(j/3),0,.84,.42,.8,'#d3a76d')
+    label(body,'Kanban · '+Math.round(load/capacity*100)+'%',0,2.85,0,'#fff','#126c64',3.4)
+  })
   this.arrivals=[];
   // Each bin is an explicitly aggregated lot; its count/height scales with stock.
-  s.stock.forEach((line,i)=>{const [x,z]=stockPoint(i);const item=itemModel(line.itemId);const n=Math.min(12,Math.ceil(line.qty/(item.unit==='kg'?25:item.unit==='L'?10:20)));
-   const incoming=replay.filter(e=>e.flow.kind==='recebimento'&&e.flow.itemId===line.itemId&&!e.partial).reverse();
-   for(let j=0;j<n;j++){const bin=new THREE.Group();g.add(bin);
-    const unitSize=item.unit==='kg'?25:item.unit==='L'?10:20;
-    let threshold=line.qty;
+  materialBins(s).forEach((b,i)=>{
+   const [x,z]=b.point
+   const n=Math.min(12,Math.ceil(12*b.used/b.capacity))
+   const title=b.cell?.k==='locker'?'Armário':'M'+(i+1)
+   if(labels)label(this.tags,title+' · '+amount(b.used)+' / '+amount(b.capacity)+' pts',x,3.8,z,'#263f50',b.used>b.capacity+1e-8?'#ffc7b8':'#fff3d8',7)
+   if(b.cell?.k==='locker')return
+   let offset=0
+   for(const line of b.contents){
+   const item=itemModel(line.itemId),central=line.qty
+   const count=Math.min(12-offset,Math.ceil(n*line.qty*item.volume/b.used))
+   const incoming=replay.filter(e=>e.flow.kind==='recebimento'&&e.flow.itemId===line.itemId&&!e.partial&&e.flow.to[0]===x&&e.flow.to[1]===z).reverse();
+   for(let j=0;j<count;j++){const bin=new THREE.Group();g.add(bin);
+    const unitSize=central/count;
+    let threshold=central;
     for(const entry of incoming){
       threshold-=entry.flow.qty;
       if(j*unitSize<threshold)break;
@@ -451,33 +644,57 @@ export class FactoryWorld {
       this.arrivals.push({group:bin,time:entry.delay+fraction*entry.duration});
       break;
     }
-    const xx=x-1.1+(j%3)*1.1,zz=z+(Math.floor(j/3)%2)*.6-.3,y=.77+Math.floor(j/6)*1.25;box(bin,xx,y,zz,.92,.69,.5,line.itemId==='aco-1020'?'#819bab':item.category==='suprimento'?'#7fa999':'#c39b67');if(line.itemId==='aco-1020'){for(let k=0;k<3;k++)box(bin,xx,y-.22+k*.2,zz+.26,.89,.02,.02,'#c2d1d7');}else{box(bin,xx,y+.35,zz,.10,.022,.51,'#e2cba3');box(bin,xx,y+.07,zz+.255,.22,.14,.025,'#f1eddb');}}
-   if(labels)label(this.tags,`${item.name} · ${amount(line.qty)} ${item.unit}`,x,3.8,z,'#263f50','#fff3d8',7);
+    const k=offset+j,xx=x-1.1+(k%3)*1.1,zz=z+(Math.floor(k/3)%2)*.6-.3,y=.77+Math.floor(k/6)*1.25;box(bin,xx,y,zz,.92,.69,.5,line.itemId==='aco-1020'?'#819bab':item.category==='suprimento'?'#7fa999':'#c39b67');if(line.itemId==='aco-1020'){for(let k=0;k<3;k++)box(bin,xx,y-.22+k*.2,zz+.26,.89,.02,.02,'#c2d1d7');}else{box(bin,xx,y+.35,zz,.10,.022,.51,'#e2cba3');box(bin,xx,y+.07,zz+.255,.22,.14,.025,'#f1eddb');}}
+   offset+=count
+   }
   });
   const pallets=expeditionPallets(s,f.pendingSales);
   const palletGroup=new THREE.Group();g.add(palletGroup);
+  if(newHour)this.priorPallets=priorState?expeditionPallets(priorState,priorFrame?.pendingSales):[];
+  // Timed groups stay outside the merged static mesh. A pallet is at its
+  // source, on the vehicle or at the destination, never at both ends.
+  const timed=(time:number,until?:number)=>{
+    const group=new THREE.Group();group.visible=false;g.add(group);
+    this.arrivals.push({group,time,until});return group;
+  };
+  for(const old of this.priorPallets){
+    const pickup=replay.find(({flow:f})=>['reserva','venda','entrega','expedicao_balcao'].includes(f.kind)&&
+      f.lotId===old.lot.id&&f.itemId===old.lot.productId&&f.from[0]===old.point[0]&&f.from[1]===old.point[1]);
+    if(!pickup||pallets.some(b=>b.level===old.level&&b.point[0]===old.point[0]&&b.point[1]===old.point[1]))continue;
+    stockedPallet(timed(0,pickup.delay),old);
+  }
+  const times=new Map(pallets.map(p=>[p,visibleFrom(p,replay)]));
+  const firstArrival=(list:PalletPosition[])=>Math.min(...list.map(p=>times.get(p)!));
+  const allArrived=(list:PalletPosition[])=>list.reduce((latest,p)=>Math.max(latest,times.get(p)!),0);
+  for(const badge of this.metrics.quantities.children){
+    const zone=badge.userData.cardId==='contract'?'contrato':badge.userData.cardId==='pending'?'aguardo':null;
+    badge.userData.readyAt=zone?allArrived(pallets.filter(p=>p.lot.zone===zone)):0;
+  }
   const bays=new Map<string,PalletPosition[]>();
   for(const p of pallets){const key=p.point.join(',');bays.set(key,[...(bays.get(key)??[]),p]);}
   for(const occupants of bays.values()){
    const {lot,point:[x,z]}=occupants[0],color=EXPEDITION_ZONES[lot.zone].color;
-   box(palletGroup,x,.035,z,1.85,.025,1.85,'#c4d2d8');
-   for(const xx of [x-.93,x+.93])box(palletGroup,xx,.06,z,.055,.025,1.85,color);
-   for(const zz of [z-.93,z+.93])box(palletGroup,x,.06,zz,1.85,.025,.055,color);
+   const at=firstArrival(occupants),pad=at?timed(at):palletGroup;
+   box(pad,x,.035,z,1.85,.025,1.85,'#c4d2d8');
+   for(const xx of [x-.93,x+.93])box(pad,xx,.06,z,.055,.025,1.85,color);
+   for(const zz of [z-.93,z+.93])box(pad,x,.06,zz,1.85,.025,.055,color);
   }
   for(const [zone,info] of Object.entries(EXPEDITION_ZONES)){
    const group=pallets.filter(p=>p.lot.zone===zone);if(!group.length)continue;
    const count=group.reduce((n,p)=>n+p.pallets,0);
    const front=Math.max(...group.map(p=>p.point[1])),row=group.filter(p=>p.point[1]===front);
    const x=row.reduce((n,p)=>n+p.point[0],0)/row.length;
-   if(labels){const tag=label(this.tags,`${info.label} · ${count} ${count===1?'pallet':'pallets'}`,x,3.8,front+1.05,'#f6f8fa',info.color,6);tag.userData.detail=false;}
+   if(labels){const at=allArrived(group);const tag=label(at?timed(at):this.tags,`${info.label} · ${count} ${count===1?'pallet':'pallets'}`,x,3.8,front+1.05,'#f6f8fa',info.color,6);tag.userData.detail=false;}
   }
   for(const position of pallets){
-   stockedPallet(palletGroup,position);
+   const at=times.get(position)!;
+   const arriving=at?timed(at):undefined;
+   stockedPallet(arriving??palletGroup,position);
    const {lot,point:[x,z],qty,pallets:count,level,overflowLots}=position;
    if(labels){
     const sku=s.products.find(p=>p.id===lot.productId)?.sku??lot.productId;
-    label(this.tags,overflowLots?`Resumo · ${count} pallets · ${pieces(qty)} peças`:`${sku} · ${pieces(qty)} peças`,x,2.1+supportY(level),z,'#263f50','#edf3f4',3.6);
-    label(this.tags,overflowLots?'Lotes separados · detalhes em Logística':`${lotName(lot)}${lot.client?` · ${lot.client}`:''}`,x,1.73+supportY(level),z,'#eef4f6','#35505e',3.6);
+    label(arriving??this.tags,overflowLots?`Resumo · ${count} pallets · ${pieces(qty)} peças`:`${sku} · ${pieces(qty)} peças`,x,2.1+supportY(level),z,'#263f50','#edf3f4',3.6);
+    label(arriving??this.tags,overflowLots?'Lotes separados · detalhes em Logística':`${lotName(lot)}${lot.client?` · ${lot.client}`:''}`,x,1.73+supportY(level),z,'#eef4f6','#35505e',3.6);
    }
   }
   mergeStatic(palletGroup);
@@ -486,19 +703,94 @@ export class FactoryWorld {
 
   const liveContracts=s.contracts.filter(c=>c.status==='ativo');for(let i=0;i<Math.min(10,liveContracts.length);i++)box(g,10.3,1+i*.025,10.3,.55,.02,.42,'#e7e3cf');
   if(labels){label(this.tags,`${s.candidates.length} currículos · ${s.employees.length} funcionários`,-17,2.7,11);label(this.tags,`${liveContracts.length} contratos · ${pieces(s.today.sold)} un. vendidas`,11,2.7,11);if(s.research)label(this.tags,`Pesquisa · ${s.research.daysDone} dias concluídos`,layout.researchX,2.2,layout.researchZ);}
-  const transits=s.shipments.filter(sh=>sh.status==='em_transito'&&
-    !s.movement?.partial?.some(t=>t.job==='recebimento'&&t.key===sh.id));
+  const plan=visits(s,replay);
+  const barriers=dockNumbers.map(n=>{
+    const arm=new THREE.Group()
+    arm.position.set(n===1?-44:44,1.19,DOCKS[n].point[1]-1.87)
+    for(let i=0;i<10;i++)box(arm,0,0,.18+i*.36,.13,.16,.36,i%2?'#d14739':WHITE)
+    g.add(arm)
+    return arm
+  })
+  const lanes=dockNumbers.map(n=>{
+    const line=plan.filter(v=>v.bay===n);
+    const badges=new Map<number,THREE.Sprite>()
+    const vehicles=line.map((v,i)=>{
+      const vehicle=new THREE.Group();
+      truck(vehicle,n===3?'#129780':DOCKS[n].color);
+      if(n===3)vehicle.scale.set(.9,.8,.89);
+      box(vehicle,0,2.2,-.62,1.8,.04,.48,n===3?'#129780':DOCKS[n].color);
+      if(v.arrival!==undefined){
+        const tag=label(vehicle,'',0,3.2,0)
+        tag.userData.detail=false;tag.userData.queue=true
+        badges.set(i,tag)
+      }
+      g.add(vehicle);
+      return vehicle;
+    });
+    return {line,vehicles,badges};
+  });
+  this.yardStep=p=>{
+    const now=s.hour*60+Math.min(59,Math.floor(this.elapsed*60))
+    const status=lanes.map(({line,vehicles,badges},lane)=>{
+      let opening=0
+      let stage='Livre',waiting=0,oldest=0;
+      line.forEach((v,i)=>{
+        const car=vehicles[i],q=pose(v,p,i,line);
+        car.visible=q.visible;
+        opening=Math.max(opening,gateOpening(v,p))
+        const age=Math.max(0,now-(v.arrival??now))
+        const tag=badges.get(i)
+        if(tag){
+          tag.userData.active=q.stage==='Espera'&&age>=15
+          if(tag.userData.active&&tag.userData.age!==age){
+            tag.userData.age=age
+            const canvas=tag.userData.spriteCanvas as HTMLCanvasElement
+            const ctx=canvas.getContext('2d')!
+            ctx.clearRect(0,0,82,28);ctx.fillStyle=age>=60?'#802e27':'#193744'
+            ctx.beginPath();ctx.roundRect(3,1,76,25,9);ctx.fill()
+            ctx.fillStyle='#fff';ctx.font='bold 13px system-ui'
+            ctx.fillText(mood(age)+' '+age+'m',41,14,70)
+            tag.material.map!.needsUpdate=true
+          }
+        }
+        if(q.stage==='Espera'){waiting++;oldest=Math.max(oldest,age)}
+        else if(q.visible)stage=q.stage;
+        if(q.visible){car.position.set(q.x,0,q.z);car.rotation.y=q.yaw;}
+      });
+      barriers[lane].rotation.x=-1.47*opening
+      return (waiting&&stage==='Livre'?'Fila':stage)+(waiting?' · '+waiting+' '+mood(oldest):'');
+    }).join('|');
+    if(status!==this.yardStatus){
+      this.yardStatus=status;
+      this.host.dispatchEvent(new CustomEvent('ff:yard',{bubbles:true,detail:status}));
+    }
+  };
+  // The road ends outside the apron. A departing load is rendered only once.
+  const transits=s.shipments.filter(sh=>sh.status==='em_transito'&&sh.arrivesAtHour>s.hour&&
+    !(sh.kind==='entrega'&&sh.departedAtHour===s.hour));
+  const roadSlots={recebimento:0,entrega:0};
   for(const sh of transits){
-   const span=Math.max(1,sh.arrivesAtHour-sh.departedAtHour);const progress=Math.max(0,Math.min(1,(s.hour-sh.departedAtHour)/span));const previous=Math.max(0,Math.min(1,(s.hour-1-sh.departedAtHour)/span));
-   const sub=new THREE.Group();const lane=transits.indexOf(sh)%3;const route=(p:number)=>{const [x,z]=shipmentPosition(sh.kind,p,lane);return new THREE.Vector3(x,0,z);};
-   const start=route(previous),end=route(progress);sub.position.copy(start);sub.rotation.y=Math.atan2(end.x-start.x,end.z-start.z);truck(sub,sh.kind==='recebimento'?'#d5a554':'#5c95c6');g.add(sub);this.routeVehicles.push({group:sub,start,end});
-   if(labels)label(sub,`${amount(sh.qty)} ${sh.kind==='recebimento'&&!sh.itemId.startsWith('bem:')?itemModel(sh.itemId).unit:'un.'} · ${sh.arrivesAtHour<=s.hour?'Descarga pendente':(sh.arrivesAtHour-s.hour)+'h'}`,0,3.3,0,'#f4f8fb','#365268',7);
+   const slot=roadSlots[sh.kind]++;
+   const incoming=sh.kind==='recebimento';
+   const span=Math.max(1,sh.arrivesAtHour-sh.departedAtHour-(incoming?0:1));
+   const route=(hour:number)=>new THREE.Vector3(incoming?-49:49,0, (incoming?24: -6)+(incoming?-21:30)*Math.min(1,Math.max(0,1-(sh.arrivesAtHour-hour)/span))+(incoming?1:-1)*slot*4.8);
+   const start=route(s.hour),end=route(s.hour+1);
+   const sub=new THREE.Group();sub.position.copy(start);sub.rotation.y=incoming?Math.PI:0;
+   truck(sub,incoming?'#d5a554':'#5c95c6');g.add(sub);this.routeVehicles.push({shipment:sh.id,group:sub,start,end});
+   if(labels)label(sub,(sh.arrivesAtHour-s.hour)+'h em trânsito',0,3.3,0,'#f4f8fb','#365268',7);
   }
-  s.vehicles.filter(v=>v.status!=='em_rota').forEach((v,i)=>{const sub=new THREE.Group();sub.position.set(28.4+(i%2)*2.8,0,13+Math.floor(i/2)*4.8);truck(sub,v.status==='manutencao'?'#cf9b59':'#5c95c6');g.add(sub);});
+  const fleet=s.vehicles.filter(v=>v.status!=='em_rota')
+  fleet.slice(0,7).forEach((v,i)=>{
+    const sub=new THREE.Group()
+    sub.position.set(31.65+(i%4)*2.9,0,i<4?13:18.6)
+    truck(sub,v.status==='manutencao'?'#cf9b59':'#5c95c6')
+    g.add(sub)
+  })
+  if(fleet.length>7&&labels)label(this.tags,'Frota estacionada · '+fleet.length,35,3.4,13)
   const night=!isDayShift(s.hour);this.hemisphere.intensity=night?1.15:1.65;this.sun.intensity=night?.85:2.2;this.sun.color.set(night?'#c3d9f5':'#fff4dc');
   this.scene.background=new THREE.Color(night?'#9caeb7':'#e5e8e4');
   if(newHour){this.motionTime=replayClock(this.actors.map(a=>a.track),replay);this.elapsed=0;clearGroup(this.cargo);this.moving=[];
-   this.receivingTruck=undefined;
+
    for(const {flow,partial,delay,duration,fabrication} of replay){
      const sub=new THREE.Group(),figure=new THREE.Group();
      const receiving=flow.kind==='recebimento';
@@ -508,24 +800,25 @@ export class FactoryWorld {
      sub.add(figure);
      if(flow.kind==='material')materialCart(sub,figure);
      const line=flow.kind==='producao'&&fabrication>0?assembly(this.cargo,flow):undefined;
-     if(line){pallet(sub,0,0);figure.position.y=.22;figure.scale.setScalar(1);}
+     if(line||flow.kind==='reserva'||flow.kind==='venda'||flow.kind==='expedicao_balcao'||flow.kind==='entrega'){pallet(sub,0,0);figure.position.y=.22;figure.scale.setScalar(1);}
      const trips=tripCount(flow,partial);
-     const description=partial?'Descarga parcial':amount(flow.qty)+' '+flow.unit+(trips>1?' · '+trips+' viagens':'');
-     const tag=label(sub,(flow.worker?flow.worker+' · ':'')+description,0,1.3,0,'#f6f9fa','#273f4f',3.5);
+     const rack=flow.kind==='producao'&&layout.palletRacks.find(r=>r.bays.some(b=>b[0]===flow.to[0]&&b[1]===flow.to[1]));
+     const description=partial?'Descarga parcial':(rack?rack.id.replace('rack-','PP-')+' · ':'')+amount(flow.qty)+' '+flow.unit+(trips>1?' · '+trips+' viagens':'');
+     const tag=label(sub,(flow.kind==='venda'?'Balcão · ':flow.kind==='reserva'?'Separação · ':'')+(flow.worker?flow.worker+' · ':'')+description,0,1.3,0,'#f6f9fa','#273f4f',3.5);
+     const waitTag=isCounterExit(flow)?label(sub,'Aguardando retirada · '+flow.qty+' un.',0,1.6,0,'#fff','#9256aa'):undefined;
      tag.visible=labels;this.cargo.add(sub);
      let path;
      if(receiving){
-       if(!this.receivingTruck){
-         this.receivingTruck=new THREE.Group();truck(this.receivingTruck,'#d5a554');
-         this.receivingTruck.rotation.y=-Math.PI/2;this.cargo.add(this.receivingTruck);
-       }
        figure.position.y=.13;
        for(const z of [-.34,0,.34])box(sub,0,.07,z,1,.11,.21,'#b98550');
        const stock=s.stock.find(l=>l.itemId===flow.itemId);
        const upper=!!stock&&stock.qty>6*(flow.unit==='kg'?25:flow.unit==='L'?10:20);
-       path=receivingPath(flow.to,upper,partial);
+       path=receivingPath(flow.to,upper,partial,s);
      }
-     this.moving.push({group:sub,flow,delay,duration,tag,path,trips,partial,line,fabrication,figure});
+     const pickupAt=flow.pickupId?replay.find(e=>e.flow.id===flow.pickupId)?.delay:undefined;
+     const material=flow.kind==='material';
+     const route=prepareRoute(material?(flow.waypoints??supplyRoute(flow.from,flow.to)):loadRoute(flow,!!line),material?0:.15);
+     this.moving.push({route,waitTag,pickupAt,group:sub,flow,delay,duration,tag,path,trips,partial,line,fabrication,figure});
    }
   }
   if(!this.unloading||!this.unloading.root.getObjectByName('cargo_slot')&&getCachedModel('vehicle:forklift')){
@@ -540,36 +833,51 @@ export class FactoryWorld {
   const s=this.state;if(this.clock)this.elapsed=this.clock.progress(s?.hour??0);else if(s&&!s.paused&&!document.hidden)this.elapsed+=dt*s.speed*1000/TICK_MS;
   const p=this.motionTime(Math.min(1,this.elapsed));
   if(s){
-   this.financial.animate(dt,s.paused,s.speed,document.hidden);
+   this.guideProgress(p,s);
+
+   const smooth=s.skipUntilHour===undefined;
    for(const a of this.actors){
-    const body=a.track.at(p),id=s.employees[a.index].id;
+    const body=a.track.at(p,smooth),id=s.employees[a.index].id;
     a.group.position.set(body.point[0],body.height,body.point[1]);
     const turn=body.heading-a.group.rotation.y;
-    a.group.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-22*dt));
-    const step=Math.sin((s.hour+p)*96+a.index);
+    a.group.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-(s.paused?0:Math.min(26,13*s.speed))*dt));
+
     const walking=body.mode==='walk'||body.mode==='cart'||body.mode==='lift';
+    const previous=this.positions.get(id);
+    const travel=smooth&&previous?Math.hypot(body.point[0]-previous[0],body.point[1]-previous[1]):0;
+    const step=smooth?a.stride.step(travel,s.paused?0:dt*s.speed,walking):Math.sin((s.hour+p)*96+a.index);
+    const swing=walking||(smooth&&body.mode==='idle');
     a.paper.visible=!!body.paper;
     if(body.paper)a.stripe.material=mat(({material:'#087f76',reserva:'#3458bf',recebimento:'#dc8323',venda:'#c63b60'})[body.paper]);
     const holding=!!body.paper||body.mode==='work'||body.mode==='cart'||body.mode==='lift'||body.mode==='drive';
-    a.legs.forEach((leg,i)=>leg.rotation.x=body.mode==='drive'?-1.15:walking?step*.36*(i?1:-1):0);
-    a.arms.forEach((arm,i)=>arm.rotation.x=holding?-.95:walking?step*.32*(i?-1:1):0);
+    a.legs.forEach((leg,i)=>leg.rotation.x=body.mode==='drive'?-1.15:swing?step*.36*(i?1:-1):0);
+    a.arms.forEach((arm,i)=>arm.rotation.x=holding?-.95:swing?step*.32*(i?-1:1):0);
+    const line=this.speech.schedule.find(c=>c.speaker===id&&p>=c.start&&p<c.end);
+    const idle=!walking&&!holding;
+    gesture(a.group,a.arms,idle?(s.employees[a.index].life?.pause?'tired':line?.gesture):undefined,p);
     this.positions.set(id,body.point);
    }
    for(const machine of this.machines){
      if(machine.part&&machine.base!==undefined)machine.part.position.y=machine.base;
      if(machine.rotor&&this.frame?.runningIds.includes(machine.id))machine.rotor.rotation.y=p*Math.PI*8;
    }
-   if(!s.paused)for(const vehicle of this.routeVehicles)vehicle.group.position.copy(vehicle.start).lerp(vehicle.end,p);
-   for(const bin of this.arrivals)bin.group.visible=p>=bin.time;
-   if(this.receivingTruck){
-     this.receivingTruck.visible=this.moving.some(m=>m.partial&&p>=m.delay+m.duration);
-     this.receivingTruck.position.set(-28.2,0,3);
-   }
+   for(const vehicle of this.routeVehicles){vehicle.group.position.copy(vehicle.start).lerp(vehicle.end,p);vehicle.group.visible=vehicle.group.position.z<26&&vehicle.group.position.z>this.overviewZ*2-19;}
+   for(const bin of this.arrivals)bin.group.visible=p>=bin.time&&(bin.until===undefined||p<bin.until);
+   this.yardStep(p);
    if(this.unloading)updateForkliftRig(this.unloading,...parking,-Math.PI/2,.5,0);
+   const waiting=this.moving.some(m=>waitingAtCounter(m.flow,(p-m.delay)/m.duration));
+   for(const badge of this.metrics.quantities.children){
+     badge.userData.active=p>=badge.userData.readyAt&&!(badge.userData.cardId==='pending'&&waiting);
+   }
    const activeLifts=new Set<string>();
    for(const m of this.moving){
     const phase=(p-m.delay)/m.duration;
     m.group.visible=false;
+    if(m.waitTag){
+      const stopped=waitingAtCounter(m.flow,phase);
+      m.waitTag.userData.active=stopped;
+      m.tag.userData.active=!stopped;
+    }
     if(m.line){
       const line=m.line;
       const progress=1+(p-m.delay)/m.fabrication;
@@ -604,85 +912,115 @@ export class FactoryWorld {
         line.wrapped.scale.set(1,a.packed,1);
       }
     }
+    if(m.pickupAt!==undefined&&phase>=dropPhase&&p<m.pickupAt){
+      m.group.position.set(m.flow.to[0],supportY(m.flow.toLevel??0),m.flow.to[1]);
+      m.group.visible=true;
+      continue;
+    }
     if(phase<0||phase>=1)continue;
     const handler=this.actors.find(a=>s.employees[a.index]?.id===m.flow.employeeId);
     if(!handler)continue;
-    if(m.path&&this.unloading&&this.receivingTruck){
+    if(m.path&&this.unloading){
       // Board once, stay seated between trips, then return to the post.
       const u=tripPhase(phase,m.trips);
       const pose=sampleReceiving(m.path,u);
       const lift=this.unloading;
       updateForkliftRig(lift,pose.x,pose.z,pose.yaw,.5,pose.distance);
       if(lift.mast)lift.mast.position.y=pose.lift-.06;
-      const arrival=Math.max(0,1-phase/.09);
-      const departure=m.partial?0:Math.max(0,(phase-.91)/.09);
-      this.receivingTruck.visible=true;
-      this.receivingTruck.position.set(-28.2-5*(arrival+departure),0,3);
       m.group.visible=pose.visible;
-      m.group.position.set(pose.load[0]-5*arrival,pose.load[1],pose.load[2]);
+      m.group.position.set(pose.load[0],pose.load[1],pose.load[2]);
       m.group.rotation.y=u<.24?-Math.PI/2:pose.yaw;
       continue;
     }
 
     if(m.flow.kind==='material'){
-      const path=supplyRoute(m.flow.from,m.flow.to).map(([a,b])=>new THREE.Vector3(a,0,b));
+      const path=m.route;
       const returning=phase>.73;
       const q=returning?1-ease((phase-.73)/.21):ease((phase-.17)/.38);
-      const point=along(path,q);
-      const dir=along(path,Math.min(1,q+.01)).sub(along(path,Math.max(0,q-.01))).normalize();
+      path(q,m.group.position);
+      const dir=path(Math.min(1,q+.01),this.ahead).sub(path(Math.max(0,q-.01),this.behind));
       const yaw=Math.atan2(dir.x,dir.z);
-      m.group.visible=true;m.group.position.copy(point);m.group.rotation.y=yaw;
+      m.group.visible=true;m.group.rotation.y=yaw;
       const unload=ease((phase-.55)/.18);
       m.figure.position.set(0,.32+.97*(1-ease((phase-.1)/.07))+.93*unload,.95*unload);
       m.figure.visible=phase<.73;
       m.tag.visible=this.labels&&!returning;
       continue;
     }
-    const route=loadRoute(m.flow,!!m.line).map(([x,z])=>new THREE.Vector3(x,.15,z));
-    const q=Math.min(1,Math.max(0,(phase-.18)/.64));
-    const pos=along(route,q);
-    m.group.visible=phase<.82;
-    m.group.position.copy(pos);
+    const route=m.route;
+    const q=travel(m.flow,phase);
+    route(q,m.group.position);
+    m.group.visible=phase<(isCounterExit(m.flow) ? .95 : dropPhase);
+
     if(m.line)m.group.position.y=.15*ease(phase/.18);
+    if(m.flow.fromLevel!==undefined)m.group.position.y+=(supportY(m.flow.fromLevel)-.15)*(1-ease(q/.15));
+    if(m.flow.toLevel!==undefined)m.group.position.y+=(supportY(m.flow.toLevel)-.15)*ease((q-.82)/.18);
     if(phase>=.18&&m.group.visible&&(m.flow.kind==='reserva'||m.flow.kind==='producao')){
       activeLifts.add('electric');
-      this.forklifts.syncPosition('electric',handler.group.position.x,handler.group.position.z,handler.group.rotation.y,q,q*8);
+      this.forklifts.syncPosition('electric',handler.group.position.x,handler.group.position.z,handler.group.rotation.y,q,q*8,m.group.position.y);
     }
    }
    this.forklifts.retainOnly(activeLifts);
   }
-  this.controls.update();this.layoutLabels();if(!document.hidden)this.renderer.render(this.scene,this.camera);
+  this.direct(p,dt);this.controls.update();this.layoutLabels();if(s)this.speech.draw(this.host,this.camera,s,this.actors,p);if(!document.hidden)this.renderer.render(this.scene,this.camera);
  };
  layoutLabels(){
   this.scene.updateMatrixWorld(true);this.camera.updateMatrixWorld(true);
   const h=this.host.clientHeight,w=this.host.clientWidth;const units=(this.camera.top-this.camera.bottom)/this.camera.zoom/Math.max(1,h);
   const used:{x:number;y:number;w:number;h:number}[]=[];const labels:THREE.Sprite[]=[];
   this.root.traverse(o=>{if(o instanceof THREE.Sprite)labels.push(o);});
-  const priority=(tag:THREE.Sprite)=>tag.userData.quantityBadge?-4:tag.userData.financeNotice?-3:tag.userData.financeBalance?-2:tag.userData.dock?-1:Number(tag.userData.detail);
+  // Keep the active load and its destination readable during camera tracking.
+  if(!this.labels){for(const tag of labels)tag.visible=false;return;}
+  const compact=w<760||h<460;
+  const protect=(v:THREE.Vector3)=>{
+    const screen=v.clone().project(this.camera);
+    used.push({x:(screen.x+1)*w/2,y:(1-screen.y)*h/2,w:40,h:56});
+  };
+  for(const m of this.moving){
+    if(m.group.visible)protect(m.group.position);
+    if(m.line?.root.visible)protect(new THREE.Vector3(m.flow.from[0],1,m.flow.from[1]));
+  }
+  for(const a of this.actors)protect(a.group.position);
+  let remaining=this.tracked?(compact?3:6):compact?5:Math.min(16,Math.floor(w*h/50000)+3);
+  const priority=(tag:THREE.Sprite)=>tag.userData.queue?-7:tag.parent?.parent===this.cargo?-6:tag.userData.rack?-3:tag.userData.financeNotice?-5:tag.userData.quantityBadge?-4:tag.userData.financeBalance?-2:tag.userData.dock?-1:Number(tag.userData.detail);
   labels.sort((a,b)=>priority(a)-priority(b));
   for(const tag of labels){
    const isCargo=tag.parent?.parent===this.cargo;
+   if(!remaining||!tag.parent?.visible||(compact&&this.camera.zoom<1.45&&tag.userData.financeBalance)){tag.visible=false;continue;}
    if((this.frame?.focus&&!isCargo)||tag.userData.active===false){tag.visible=false;continue;}
-   if(!this.labels||(tag.userData.detail&&!isCargo&&this.camera.zoom<1.45)){tag.visible=false;continue;}
+   if(!this.labels||(tag.userData.detail&&!isCargo&&!tag.userData.rack&&this.camera.zoom<1.45)){tag.visible=false;continue;}
    const width=tag.userData.pixelWidth??150,height=tag.userData.pixelHeight??24;tag.scale.set(width*units,height*units,1);
    const p=new THREE.Vector3().setFromMatrixPosition(tag.matrixWorld).project(this.camera);const x=(p.x+1)*w/2,y=(1-p.y)*h/2;
-   if(p.z<-1||p.z>1||x+width/2<0||x-width/2>w||y<0||y>h){tag.visible=false;continue;}
+   if(p.z<-1||p.z>1||x-width/2<3||x+width/2>w-3||y-height/2<3||y+height/2>h-3){tag.visible=false;continue;}
    const overlaps=(xx:number,yy:number)=>used.some(r=>Math.abs(r.x-xx)<(r.w+width)/2+4&&Math.abs(r.y-yy)<(r.h+height)/2+2);
    let dx=0,dy=0;
-   if(tag.userData.quantityBadge){
-    const candidates=[[0,0]];
-    for(let ring=1;ring<=3;ring++)for(const [xx,yy]of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]])candidates.push([xx*ring*(width+6),yy*ring*(height+6)]);
+   if(tag.userData.queue||tag.userData.quantityBadge||isCargo||tag.userData.rack){
+    const candidates=[[0,0],[0,-42],[0,-74]];
+    for(let ring=1;ring<=1;ring++)for(const [xx,yy]of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]])candidates.push([xx*ring*(width+6),yy*ring*(height+6)]);
     const place=candidates.find(([xx,yy])=>x+xx-width/2>=4&&x+xx+width/2<=w-4&&y+yy-height/2>=4&&y+yy+height/2<=h-4&&!overlaps(x+xx,y+yy));
     if(place)[dx,dy]=place;
     tag.center.set(.5-dx/width,.5+dy/height);tag.userData.screenOffsetX=dx;tag.userData.screenOffsetY=dy;
    }
    const overlap=overlaps(x+dx,y+dy);
-   tag.visible=!overlap;if(!overlap)used.push({x:x+dx,y:y+dy,w:width,h:height});
+   tag.visible=!overlap;if(!overlap)remaining--;if(!overlap)used.push({x:x+dx,y:y+dy,w:width,h:height});
   }
  }
 
- dispose(){this.forklifts.clear();this.metrics.dispose();this.financial.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);clearGroup(this.forkliftLayer);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
+ dispose(){this.speech.dispose();this.forklifts.clear();this.metrics.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('wheel',this.interrupt);c.removeEventListener('pointermove',this.drag);c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);clearGroup(this.forkliftLayer);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
 }
-function along(points:THREE.Vector3[],p:number){let total=0;const lengths=[];for(let i=1;i<points.length;i++){const len=points[i].distanceTo(points[i-1]);lengths.push(len);total+=len;}let dist=total*p;for(let i=0;i<lengths.length;i++){if(dist<=lengths[i]&&lengths[i]>0)return points[i].clone().lerp(points[i+1],dist/lengths[i]);dist-=lengths[i];}return points[points.length-1].clone();}
+// Build once per movement. Sampling a frame only updates existing vectors.
+function prepareRoute(points:Point[],height:number){
+ const nodes=points.map(([x,z])=>new THREE.Vector3(x,height,z));
+ const ends=[0];
+ for(let i=1;i<nodes.length;i++)ends.push(ends[i-1]+nodes[i].distanceTo(nodes[i-1]));
+ return (p:number,out:THREE.Vector3)=>{
+   const d=p*ends[ends.length-1];
+   for(let i=1;i<ends.length;i++){
+     const length=ends[i]-ends[i-1];
+     if(d<=ends[i]&&length>0)return out.lerpVectors(nodes[i-1],nodes[i],(d-ends[i-1])/length);
+   }
+   return out.copy(nodes[nodes.length-1]);
+ };
+}
 
-function roleModelName(role:string){return ({operador:'Operador',almoxarife:'Almoxarife',manutencao:'Manutenção',supervisor:'Supervisor',vendedor:'Vendas',pesquisador:'Pesquisa'}as Record<string,string>)[role]??role;}
+function roleModelName(role:string){return ({operador:'Operador',almoxarife:'Almoxarife',manutencao:'Manutenção',gestorRH:'Gestor de RH',supervisor:'Supervisor',vendedor:'Vendas',pesquisador:'Pesquisa'}as Record<string,string>)[role]??role;}

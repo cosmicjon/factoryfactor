@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {travel} from '../src/visual/pallet-timing';
+import {HourClock} from '../src/game/hour-clock';
 import {createInitialState} from '../src/game/initialState';
 import {worker} from './crew';
 import {employeePlace,type Point,type Flow} from '../src/visual/model';
@@ -69,3 +71,39 @@ const clerk=itinerary(sale,counter,0,[8,12],floorObstacles(sale));
 assert.equal(clerk.at(counter[0].delay-counter[0].service*.3).mode,'work');
 const dock=itinerary(sale,counter,1,[-20,3.8],floorObstacles(sale));
 assert(dock.at(counter[0].delay+counter[0].duration*.81).point[0]<=25);
+
+for(const leg of track.legs){
+ for(const p of [leg.start,leg.end])assert.deepEqual(track.at(p,true),track.at(p,false));
+}
+for(let i=0;i<=960;i++){
+ const p=clock(i/960), normal=track.at(p), smooth=track.at(p,true);
+ assert.deepEqual(track.at(p,false),normal);
+ if(normal.mode!=='walk')assert.deepEqual(smooth,normal);
+ assert(Math.hypot(normal.point[0]-smooth.point[0],normal.point[1]-smooth.point[1])<.07);
+}
+
+// At identical simulated times the same actor must be at the same position,
+// including when pausing in the middle of a load transfer.
+const timer=new HourClock();
+for(const speed of [1,2,4]){
+ const duration=timer.begin(9+speed,speed,false,0);
+ let last=-1;
+ for(let i=0;i<=240;i++){
+   const t=clock(timer.read(duration*i/240));
+   assert(t>last&&t<=1);
+   const [x,z]=track.at(t,true).point,[a,b]=track.at(clock(i/240),true).point;
+   assert(Math.hypot(x-a,z-b)<1e-8);
+   last=t;
+ }
+}
+timer.begin(20,1,false,0);
+timer.hold(6400);
+const frozen=track.at(clock(timer.read(6400)),true);
+timer.begin(20,4,false,12000);
+assert.deepEqual(track.at(clock(timer.read(12000)),true),frozen);
+const pallet=batch[3];
+assert.equal(travel(pallet,.18),0);
+assert(travel(pallet,.181)<.0001);
+assert(travel(pallet,.819)>.9999);
+assert.equal(travel(pallet,.82),1);
+console.log('PASS shared motion at 1x/2x/4x, pause, pickup and braking');

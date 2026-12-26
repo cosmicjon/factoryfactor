@@ -34,7 +34,7 @@ function NewGameConfirmation({ mode, onCancel, onConfirm }: { mode: StartMode; o
     <span className="start-kicker">RECOMEÇAR A OPERAÇÃO</span>
     <h2 id="new-game-title">{mode === 'tutorial' ? 'Iniciar o tutorial?' : 'Começar um novo jogo?'}</h2>
     <p id="new-game-description">A partida atual e o salvamento deste navegador serão substituídos. Você começa com o galpão, a bancada, os materiais e o capital iniciais.</p>
-    <p className="confirm-detail">{mode === 'tutorial' ? 'O roteiro tem 10 passos e não é salvo. Fechar ou recarregar a aba perde os passos já feitos. Concluir ou pular o tutorial ativa o salvamento.' : 'Você entra direto na gestão, sem tutorial. O relógio começa pausado.'}</p>
+    <p className="confirm-detail">{mode === 'tutorial' ? `O roteiro tem ${TUTORIAL_STEPS.length} passos e não é salvo. Fechar ou recarregar a aba perde os passos já feitos. Concluir ou pular o tutorial ativa o salvamento.` : 'Você entra direto na gestão, sem tutorial. O relógio começa pausado.'}</p>
     <div className="confirm-actions"><button autoFocus className="start-secondary" onClick={onCancel}>Cancelar</button><button className="start-primary" onClick={onConfirm}>{mode === 'tutorial' ? 'Iniciar tutorial' : 'Iniciar novo jogo'}<ArrowRight size={17}/></button></div>
   </dialog>;
 }
@@ -81,7 +81,7 @@ export function MainMenu({ state, frame, canContinue, inMemory, saveResult, sett
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
             event.preventDefault(); buttons[next]?.focus();
           }}>
-            <button onClick={() => choose('tutorial')}><BookOpen size={21}/><span>Tutorial<small>10 passos · fechar a aba perde o tutorial</small></span><ChevronRight size={19}/></button>
+            <button onClick={() => choose('tutorial')}><BookOpen size={21}/><span>Tutorial<small>{TUTORIAL_STEPS.length} passos · fechar a aba perde o tutorial</small></span><ChevronRight size={19}/></button>
             <button className={!canContinue ? 'recommended' : ''} onClick={() => choose('new')}><Plus size={22}/><span>Novo Jogo<small>Comece direto, sem tutorial</small></span><ChevronRight size={19}/></button>
             <button className={canContinue ? 'recommended' : ''} onClick={onContinue} disabled={!canContinue}><Play size={20}/><span>Continue<small>{canContinue ? inMemory ? 'Retome a partida em andamento' : 'Retome seu último salvamento' : 'Nenhuma partida salva'}</small></span><ChevronRight size={19}/></button>
             <button onClick={() => setPage('settings')}><Settings2 size={21}/><span>Configuração<small>Ajuste sua experiência</small></span><ChevronRight size={19}/></button>

@@ -1,3 +1,4 @@
+import { ItemIcon } from '../ui/ItemIcon';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { CAMPAIGNS, campaign as campaignById } from '../../game/content';
 import { useGame } from '../../game/context';
@@ -70,7 +71,7 @@ export function MarketingPanel() {
               <div key={model.campaignId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                    <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.campaignId} size={36} />{model.name}</h4>
                     <p className="mt-0.5 text-xs text-slate-400">{model.description}</p>
                   </div>
                   <Badge tone="sky">{model.channel}</Badge>
@@ -105,7 +106,7 @@ export function MarketingPanel() {
               return (
                 <div key={active.campaignId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                    <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.campaignId} size={36} />{model.name}</h4>
                     <Badge tone="amber">{active.daysRemaining} dia(s) restante(s)</Badge>
                   </div>
                   <div className="mt-2">

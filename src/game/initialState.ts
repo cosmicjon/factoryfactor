@@ -125,7 +125,7 @@ export function createInitialState(): GameState {
         message: 'Bem-vindo. O relógio está parado até você dar a primeira ordem.',
       },
     ],
-    delegation: { compras: false, manutencao: false, escalas: false, rh: false, comercial: false },
+    delegation: { compras: false, manutencao: false, escalas: false, rh: false, comercial: false, marketing:false, sustentabilidade:false, pesquisa:false },
 
     totalProduced: 0,
     contractsCompleted: 0,

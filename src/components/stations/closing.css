@@ -1,0 +1,15 @@
+.settlement{background:#f7fafb;color:#183946;border:1px solid #cadbde;border-radius:12px;padding:14px;margin:0 0 14px;font-size:13px;line-height:1.45;font-variant-numeric:tabular-nums}
+.settlement h3{font-weight:700;font-size:15px;margin:14px 0 6px;color:#15565b}
+.settlement h3:first-child{margin-top:0}
+.settlement p,.settlement small{display:block;color:#536d77;font-size:12px;margin:4px 0}
+.settlement [role=alert]{color:#ac3b2d}
+.settlement details{padding:9px 0}
+.settlement summary{cursor:pointer;font-weight:600}
+.settlement .money-line{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #d9e5e8;padding:9px 0;flex-wrap:wrap}
+.settlement .money-line>div{flex:1;min-width:135px}
+.settlement .money-line>b{white-space:nowrap}
+.settlement select{font:inherit!important;width:auto!important;background:white!important;color:#164e53!important;border:1px solid #98b7bb!important;border-radius:7px;padding:7px!important}
+.settlement .statement{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.settlement .statement b{white-space:nowrap}
+.settlement .paid{color:#a53a27}
+.settlement .received{color:#137359}

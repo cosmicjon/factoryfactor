@@ -1,4 +1,10 @@
-import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
+import { Schedule } from './Schedule';
+import { regularHours } from '../../game/schedule';
+import { RolePicker } from '../ui/RolePicker';
+import {useContext,Component, type ReactNode, useState} from 'react'
+import {CandidateReview,EmployeeDetails} from '../People'
+import { ItemIcon } from '../ui/ItemIcon';
+import { NoticeFocus, HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { CareerControls, OvertimePanel } from './WorkforcePanels';
 import { ROLE_MODELS, SHIFT_HOURS, equipmentModel, roleModel } from '../../game/content';
 import {
@@ -10,7 +16,6 @@ import {
 import { useGame } from '../../game/context';
 import {
   QUIT_PATIENCE,
-  QUIT_THRESHOLD,
   moraleReport,
   teamClimate,
 } from '../../game/morale';
@@ -53,7 +58,7 @@ function EmployeeCard({ employee }: { employee: Employee }) {
         <div>
           <h4 className="text-sm font-medium text-slate-100">{employee.name}</h4>
           <p className="text-xs text-slate-400">
-            {role.name} · admitido no dia {employee.hiredDay}
+            <ItemIcon id={role.roleId} size={30} />{role.name} · admitido no dia {employee.hiredDay}
           </p>
         </div>
         <Badge tone={station ? 'emerald' : 'slate'}>{station ?? 'Sem máquina'}</Badge>
@@ -67,32 +72,12 @@ function EmployeeCard({ employee }: { employee: Employee }) {
         </p>
       )}
 
-      <div className="mt-3 space-y-2">
-        <Bar
-          label="Experiência"
-          value={employee.skill}
-          display={`${employee.skill} de 100`}
-          tone="blue"
-        />
-        <Bar
-          label="Satisfação"
-          value={employee.morale}
-          display={`${employee.morale.toFixed(0)}% → caminhando para ${report.target.toFixed(0)}%`}
-          tone={employee.morale < QUIT_THRESHOLD ? 'rose' : 'violet'}
-        />
-        <Bar
-          label="Cansaço"
-          value={employee.fatigue}
-          display={`${employee.fatigue.toFixed(0)}%`}
-          tone={employee.fatigue > 60 ? 'rose' : 'amber'}
-        />
-      </div>
-
+      <EmployeeDetails e={employee}/>
       {puxandoParaBaixo.length > 0 && (
         <ul className="mt-2 space-y-1">
           {puxandoParaBaixo.map((factor) => (
             <li key={factor.label} className="text-[11px] leading-relaxed text-amber-300/90">
-              ▾ {factor.label} ({factor.points.toFixed(0)}) — {factor.advice}
+              ▾ {factor.label} — {factor.advice}
             </li>
           ))}
         </ul>
@@ -106,8 +91,8 @@ function EmployeeCard({ employee }: { employee: Employee }) {
           step={0.5}
           value={employee.wage}
           display={`${formatMoney(employee.wage)}/h · ${formatMoney(
-            employee.wage * SHIFT_HOURS,
-          )} num dia comercial de ${SHIFT_HOURS}h — o piso do cargo é ${formatMoney(role.baseWage)}/h`}
+            employee.wage * regularHours(employee,state.hour),
+          )} hoje, sem extras — o piso do cargo é ${formatMoney(role.baseWage)}/h`}
           onChange={(wage) => dispatch({ type: 'SET_WAGE', employeeId: employee.id, wage })}
         />
       </div>
@@ -163,7 +148,7 @@ function ClimateCard() {
         <Bar
           label="Satisfação média"
           value={climate.average}
-          display={`${climate.average.toFixed(0)}%`}
+          display={climate.average<45?"Baixa":climate.average<65?"Regular":"Boa"}
           tone={climate.average < 45 ? 'rose' : climate.average < 65 ? 'amber' : 'green'}
         />
       </div>
@@ -176,7 +161,7 @@ function ClimateCard() {
           <ul className="mt-1.5 space-y-1 text-sm text-rose-200">
             {climate.leaving.map(({ employee, daysLeft }) => (
               <li key={employee.id}>
-                • {employee.name} — {daysLeft} dia(s), satisfação {employee.morale.toFixed(0)}%
+                • {employee.name} — {daysLeft} dia(s), satisfação crítica
               </li>
             ))}
           </ul>
@@ -195,10 +180,7 @@ function ClimateCard() {
               className="rounded-md border border-amber-800/50 bg-amber-950/25 px-3 py-2"
             >
               <p className="text-sm font-medium text-amber-200">
-                {issue.label}{' '}
-                <span className="text-xs font-normal tabular-nums opacity-70">
-                  ({issue.points.toFixed(0)} pontos somados)
-                </span>
+                {issue.label}
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-amber-200/70">{issue.advice}</p>
             </li>
@@ -247,7 +229,7 @@ function OrgChart() {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-sm font-medium text-slate-100">{role.name}</h4>
+                      <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={role.roleId} size={30} />{role.name}</h4>
                       <Badge tone={people.length > 0 ? 'emerald' : 'slate'}>{people.length}</Badge>
                     </div>
                     <p className="mt-1 text-[11px] text-slate-400">{role.effect}</p>
@@ -276,9 +258,23 @@ function OrgChart() {
  * jogador escolhe aqui não é "rolar o dado de novo", é por qual porta ele vai
  * procurar — e quanto está disposto a pagar por isso.
  */
+class RecruitmentBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div role="alert" className="space-y-3 p-4 text-slate-100">
+      <p>Não foi possível exibir a contratação. Confira os currículos antes de iniciar outra busca.</p>
+      <Button onClick={() => this.setState({ failed: false })}>Reabrir contratação</Button>
+    </div>;
+  }
+}
+
 function RecruitmentCard() {
   const { state, dispatch } = useGame();
   const day = dayOf(state.hour);
+  const filterOperator=useContext(NoticeFocus)==='operador';
+  const [filter,selectRole]=useState<import('../../game/types').RoleId|''>(filterOperator?'operador':'')
   const restam = poolRemaining(state);
   const ultimo = state.recruitment?.lastChannel;
 
@@ -288,7 +284,10 @@ function RecruitmentCard() {
       title="Onde procurar gente"
       hint="Não existe sorteio: é sempre a mesma praça de profissionais. O canal decide quantos currículos chegam e que faixa de experiência você alcança."
     >
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))"}}>
+        <div className="min-w-0 md:col-span-3">
+          <RolePicker label="Cargo procurado" value={filter} onSelect={selectRole} onClear={() => selectRole('')} />
+        </div>
         {RECRUITMENT_CHANNELS.map((channel) => {
           const espera = channelCooldown(state, channel.channel, day);
           const semCaixa = state.cash < channel.cost;
@@ -339,7 +338,7 @@ function RecruitmentCard() {
                       ? 'Caixa insuficiente'
                       : undefined
                 }
-                onClick={() => dispatch({ type: 'SEARCH_CANDIDATES', channel: channel.channel })}
+                onClick={() => dispatch({ type: 'SEARCH_CANDIDATES', channel: channel.channel, role:filter||undefined })}
               >
                 {espera > 0 ? `Aguarde ${espera} dia(s)` : 'Procurar por aqui'}
               </Button>
@@ -391,21 +390,15 @@ function CandidatePool() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h4 className="text-sm font-medium text-slate-100">{candidate.name}</h4>
-                    <p className="text-xs text-slate-400">{role.name}</p>
+                    <p className="text-xs text-slate-400"><ItemIcon id={role.roleId} size={30} />{role.name}</p>
                   </div>
-                  <Badge
-                    tone={
-                      candidate.skill >= 65 ? 'emerald' : candidate.skill >= 40 ? 'sky' : 'slate'
-                    }
-                  >
-                    experiência {candidate.skill}
-                  </Badge>
+                  <CandidateReview c={candidate}/>
                 </div>
 
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{candidate.bio}</p>
 
                 <ul className="mt-2 flex flex-wrap gap-1">
-                  {candidate.traits.map((trait) => (
+                  {(candidate.traits ?? []).map((trait) => (
                     <li
                       key={trait}
                       className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300"
@@ -417,7 +410,7 @@ function CandidatePool() {
 
                 <div className="mt-2 text-[11px] text-slate-400">
                   Quer {formatMoney(candidate.expectedWage)}/h ·{' '}
-                  {formatMoney(candidate.expectedWage * SHIFT_HOURS)} por dia · admissão custa{' '}
+                  {formatMoney(candidate.expectedWage * (SHIFT_HOURS - 1))} por dia · admissão custa{' '}
                   {formatMoney(role.hiringCost)} · veio de {candidate.source}
                 </div>
 
@@ -461,13 +454,13 @@ export function HRStation() {
 <HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Funcionários", "label": "Funções e postos"}, {"tab": "Contratação", "label": "Contratar equipe"}, {"tab": "Jornada", "label": "Ver jornada"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Gente na fábrica" value={`${state.employees.length} ${state.employees.length===1?'pessoa':'pessoas'}`} />
         <Stat
-          label="Salários por dia"
+          label="Salários de hoje"
           value={formatMoney(dailyPayroll(state))}
-          sub={`jornada de ${SHIFT_HOURS}h, sem turno da noite`}
+          sub={`escala de hoje, sem extras ou adicional noturno`}
         />
         <Stat
           label="Satisfação média"
-          value={state.employees.length > 0 ? `${climate.average.toFixed(0)}%` : '—'}
+          value={state.employees.length > 0 ? climate.average<45?"Baixa":climate.average<65?"Regular":"Boa" : '—'}
           sub={
             climate.leaving.length > 0
               ? `${climate.leaving.length} pessoa(s) prestes a sair`
@@ -498,14 +491,14 @@ export function HRStation() {
         )}
       </Card></>},
 {label:"Contratação",content:<>{canHire ? (
-        <>
+        <RecruitmentBoundary>
           <RecruitmentCard />
           <CandidatePool />
-        </>
+        </RecruitmentBoundary>
       ) : (
         <Empty>Siga o roteiro de abertura para liberar a contratação.</Empty>
       )}</>},
-{label:"Jornada",content:<><OvertimePanel/><p className="text-sm text-slate-300">A jornada normal vai das 8h às 18h. Solicitações de horas extras aparecem aqui e na fábrica às 17h quando há ordens pendentes e operadores disponíveis.</p></>},
+{label:"Jornada",content:<><Schedule/><OvertimePanel/><p className="text-sm text-slate-300">Folgas e intervalos não entram na folha por hora. Solicitações de horas extras aparecem aqui e na fábrica às 17h quando há ordens pendentes e operadores disponíveis.</p></>},
 {label:"Delegação",content:<><DelegationCard /></>},
 {label:"Clima",content:<><ClimateCard /></>},
 {label:"Organização",content:<><Card

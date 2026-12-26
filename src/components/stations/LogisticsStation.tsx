@@ -1,3 +1,4 @@
+import { ItemIcon } from '../ui/ItemIcon';
 import {contractStage,needsDispatch,inTransit,counterStock, contractStock } from '../../game/finished-goods';
 import { ExpeditionInventory } from '../ui/ExpeditionInventory';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
@@ -21,7 +22,7 @@ import {
   missingForKind,
   evaluateNegotiatedContract,
 } from '../../game/contracts';
-import { delegateFor, isDelegated, proposalStandard } from '../../game/delegation';
+import { delegateFor, isDelegated } from '../../game/delegation';
 import { useGame } from '../../game/context';
 import {
   clockLabel,
@@ -111,8 +112,8 @@ function ContractCard({ contract }: { contract: Contract }) {
         />
         {contract.status === 'ativo' && (
           <>
-            {needsDispatch(state,contract)&&<p>Dia {contract.nextDueDay} · {stockUnits} de {Math.ceil(contract.unitsPerDelivery)} reservadas · {counterStock(state,contract.productId)} livres no balcão</p>}
-            {transit.map(t=><p key={t.id}>Em trânsito · {t.qty} peças · chegada D{dayOf(t.arrivesAtHour)} às {t.arrivesAtHour%24}h</p>)}
+            {needsDispatch(state,contract)&&<p>{shortDate(contract.nextDueDay)} · {stockUnits} de {Math.ceil(contract.unitsPerDelivery)} reservadas · {counterStock(state,contract.productId)} livres no balcão</p>}
+            {transit.map(t=><p key={t.id}>Em trânsito · {t.qty} peças · chegada {shortDate(dayOf(t.arrivesAtHour))} às {t.arrivesAtHour%24}h</p>)}
             {contract.lateDays > 0 && (
               <p className="rounded-md bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
                 {contract.lateDays} dia(s) de atraso acumulado. Ao chegar a {model.lateTolerance},{' '}
@@ -182,7 +183,7 @@ function ProposalCard({ contract }: { contract: Contract }) {
         <div>
           <h4 className="text-sm font-medium text-slate-100">{contract.client}</h4>
           <p className="text-xs text-slate-400">
-            {SECTOR_LABEL[client.sector]} · {product.name} · {contract.deliveriesTotal}{' '}
+            {SECTOR_LABEL[client.sector]} · <ItemIcon id={product.id} size={24} />{product.name} · {contract.deliveriesTotal}{' '}
             {contract.deliveriesTotal === 1 ? 'entrega' : 'entregas'}
           </p>
         </div>
@@ -330,7 +331,7 @@ function ProposalCard({ contract }: { contract: Contract }) {
           {bloqueio&&<span className="block mt-1">{bloqueio}</span>}
           {fit.warnings.map(w=><span className="block mt-1" key={w}>{w}</span>)}
         </p>
-        <p className="text-sm text-slate-300">Primeira entrega: {terms.unitsPerDelivery} peças no dia {fit.firstDueDay}. Estoque livre para ela: {fit.stockAvailable} peças.</p>
+        <p className="text-sm text-slate-300">Primeira entrega: {terms.unitsPerDelivery} peças em {shortDate(fit.firstDueDay)}. Estoque livre para ela: {fit.stockAvailable} peças.</p>
         <p className="text-sm text-slate-400">Capacidade reservada: equivalente a {fit.availablePerDay.toFixed(1)} peças de {product.sku}/dia. Os produtos dos outros contratos são convertidos pelo tempo de máquina que consomem.</p>
         <p className="text-xs text-slate-400">A projeção verifica os prazos dos contratos assinados e destes termos, usando o estoque uma única vez. Depende de manter insumos, equipe e máquinas disponíveis; não inclui horas extras ainda não aprovadas.</p>
       </div>
@@ -477,9 +478,7 @@ function CommercialDeskBanner() {
     <div className="mb-5 rounded-xl border border-emerald-800/60 bg-emerald-950/25 p-3">
       <p className="text-sm text-emerald-200">
         <span className="font-medium">{rep.name}</span> está com a mesa de contratos. Ela assina
-        sozinha a melhor proposta do dia que couber na produção, com nota acima de{' '}
-        {proposalStandard(rep.skill).toFixed(0)}
-        {rep.skill >= 55 ? ', renegociando volume e prazo antes de fechar.' : ', nos termos propostos.'}
+        as propostas aprovadas na avaliação comercial. A experiência influencia a negociação de volume e prazo.
       </p>
       <p className="mt-1 text-xs text-emerald-300/70">
         Você continua podendo fechar qualquer proposta manualmente. Para retomar a mesa, desligue a
@@ -498,7 +497,7 @@ function ShipmentRow({ shipment }: { shipment: Shipment }) {
       hint={shipment.kind === 'entrega' ? 'saindo para o cliente' : 'material chegando'}
       value={
         shipment.status === 'em_transito'
-          ? remaining<=0?'Doca 1 · aguarda descarga':`chega dia ${dayOf(shipment.arrivesAtHour)} ${clockLabel(shipment.arrivesAtHour)} (${remaining}h)`
+          ? remaining<=0?'Doca 1 · aguarda descarga':`chega em ${shortDate(dayOf(shipment.arrivesAtHour))} ${clockLabel(shipment.arrivesAtHour)} (${remaining}h)`
           : `concluído · ${formatMoney(shipment.value)}`
       }
     />
@@ -552,7 +551,7 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
           sub={state.vehicles.length > 0 ? 'sem cobrança por peça' : 'transportadora contratada'}
           tone={state.vehicles.length > 0 ? 'good' : 'warn'}
         />
-      </div>{activeContracts[0]&&<p className="panel-summary-note">{nextDispatch?`Próximo despacho no dia ${nextDispatch.nextDueDay}.`:"Todas as cargas estão em trânsito."} Há {activeContracts.length} {activeContracts.length===1?'contrato em andamento':'contratos em andamento'}.</p>}<PanelActions actions={[{tab:'Em trânsito',label:`Acompanhar ${inTransit.length} ${inTransit.length===1?'carga':'cargas'}`}]} /></>},
+      </div>{activeContracts[0]&&<p className="panel-summary-note">{nextDispatch?`Próximo despacho em ${shortDate(nextDispatch.nextDueDay)}.`:"Todas as cargas estão em trânsito."} Há {activeContracts.length} {activeContracts.length===1?'contrato em andamento':'contratos em andamento'}.</p>}<PanelActions actions={[{tab:'Em trânsito',label:`Acompanhar ${inTransit.length} ${inTransit.length===1?'carga':'cargas'}`}]} /></>},
 {label:"Contratos",content:<>{canContract && (
         <>
           <Card
@@ -634,13 +633,13 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
         {(['gas','electric'] as const).map(kind=>{
           const enabled=state.forklifts?.[kind]!==false;
           return <div key={kind} className="flex items-center justify-between gap-3 py-2">
-            <span>{kind==='gas'?'A gás · recebimento':'Elétrica · produção e separação'}</span>
+            <span><ItemIcon id={kind==='gas'?'empilhadeira-gas':'empilhadeira-eletrica'} size={36} />{kind==='gas'?'A gás · recebimento':'Elétrica · produção e separação'}</span>
             <Button size="sm" variant={enabled?'ghost':'primary'} onClick={()=>dispatch({type:'SET_FORKLIFT',kind,enabled:!enabled})}>{enabled?'Suspender':'Reativar'}</Button>
           </div>;
         })}
       </Card><Card
         className="mb-5"
-        title="Caminhões"
+        title={<><ItemIcon id="caminhao" size={32}/>Caminhões</>}
         hint="Sem caminhão disponível, a expedição usa frete terceirizado."
         action={
           canFleet ? (
@@ -665,7 +664,7 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
               <div key={vehicle.id} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-medium text-slate-100">{vehicle.name}</h4>
+                    <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={'caminhao'} size={36} />{vehicle.name}</h4>
                     <p className="text-xs text-slate-400">
                       Leva {vehicle.capacity} peças por viagem · custa{' '}
                       {formatMoney(vehicle.costPerDay)} por dia, rodando ou parado

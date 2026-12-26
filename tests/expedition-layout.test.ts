@@ -5,7 +5,7 @@ import { productPackaging } from '../src/game/finished-goods';
 import { floorPlan, laboratoryPoint } from '../src/visual/plant-layout';
 import { expeditionAddresses, expeditionLots, expeditionPallets, palletForLot } from '../src/visual/expedition-model';
 import { dockExitPath } from '../src/visual/dock-layout';
-import { employeePlace, type PendingSale } from '../src/visual/model';
+import { machinePoint, employeePlace, type PendingSale } from '../src/visual/model';
 import type { GameState, Contract } from '../src/game/types';
 
 function fixture(){
@@ -29,8 +29,17 @@ function check(s:GameState,pending:PendingSale[]=[]){
     const [x,z]=p.point,address=`${x},${z}:${p.level}`;
     assert.ok(!occupied.has(address),'No pallets occupy the same shelf address');occupied.add(address);
     assert.ok(Number.isInteger(p.level)&&p.level>=0&&p.level<3);
+    if(p.rackId){
+      const rack=plan.palletRacks.find(r=>r.id===p.rackId)
+      assert.ok(rack?.bays.some(([a,b])=>x===a&&z===b),'Stored product must occupy an installed bay')
+      for(let i=0;i<s.equipment.length;i++){
+        const [mx,mz]=machinePoint(i,s)
+        assert.ok(Math.abs(x-mx)>2.74||Math.abs(z-mz)>2.16,'Rack overlaps a machine')
+      }
+    }else{
     assert.ok(plan.logisticsAreas.some(a=>Math.abs(x-a.center[0])+.94<a.size[0]/2&&Math.abs(z-a.center[1])+.94<a.size[1]/2),'Pallet is entirely inside expedition');
     for(const area of plan.sectors.filter(a=>a.id!=='logistica'))assert.ok(Math.abs(x-area.center[0])>.94+area.size[0]/2||Math.abs(z-area.center[1])>.94+area.size[1]/2,'Pallet cannot enter another work sector');
+    }
     const cell=p.point.join(',');assert.ok(!destinations.has(cell)||destinations.get(cell)===p.lot.zone,'Each rack serves only one destination');destinations.set(cell,p.lot.zone);
     const pack=productPackaging(p.lot.productId);
     assert.ok(p.overflowLots||p.qty<=pack.unitsPerPack*pack.packsPerPallet);
@@ -44,16 +53,18 @@ function check(s:GameState,pending:PendingSale[]=[]){
 const state=fixture();
 const pending:PendingSale[]=[{productId:'gab-200',label:'Gabinete',lotId:'waiting-gab',qty:12,soldAtHour:state.hour-8},{productId:'red-300',label:'Redutor',lotId:'waiting-red',qty:8,soldAtHour:state.hour-8}];
 const {plan,pallets}=check(state,pending);
-assert.equal(plan.sectors.find(s=>s.id==='producao')!.size[1],5,'Three machine slots use one production row');
+assert.equal(new Set(state.equipment.map((_,i)=>machinePoint(i,state)[1])).size,1,'Three machine slots use one production row');
 assert.equal(plan.sectors.find(s=>s.id==='pd')!.size[0],4.5,'One lab uses a compact research area');
 assert.ok(pallets.some(p=>p.point[0]<10),'The freed central floor must be used');
 assert.ok(new Set(pallets.map(p=>p.point[0])).size>3,'Pallets use more than three long lanes');
 const lab=laboratoryPoint(state,0);
 state.employees=[{id:'researcher',name:'Teste',role:'pesquisador',station:null,wage:20,skill:80,fatigue:0,morale:80,hiredDay:1,lowMoraleDays:0}];
+assert.equal(employeePlace(state,0).task,"Intervalo no RH");
+state.hour-=1; // Check the laboratory position during working hours.
 assert.deepEqual(employeePlace(state,0).point,[lab[0],lab[1]+1.4]);
 // Outbound loads turn into row gaps and travel in clear aisles, not through pallets.
 for(const p of pallets){
-  const path=dockExitPath(p.lot.zone==='contrato'?2:3,p.point);
+  const path=dockExitPath(p.lot.zone==='contrato'?2:3,p.point,plan.productionNorth-.5);
   for(let i=1;i<path.length-1;i++){
     const [a,b]=[path[i],path[i+1]];
     for(const other of pallets){

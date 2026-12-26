@@ -1,3 +1,5 @@
+import { scheduled } from './schedule';
+import {ensure,remember} from './attributes'
 import type { GameState, Equipment, RoleId } from './types';
 import { ROLE_MODELS } from './content';
 export interface ManufacturingOrder { id:string; productId:string; quantity:number; produced:number; createdHour:number; status:'aberta'|'concluida'|'cancelada' }
@@ -16,10 +18,10 @@ export function requestOvertime(s:GameState):boolean {
  const w=workforce(s),day=Math.floor(s.hour/24)+1;
  for(const q of w.overtime)if(q.day<day&&q.status==='pendente')q.status='expirada';
  if(s.hour%24!==17||!openOrders(s).length||w.overtime.some(q=>q.day===day))return false;
- const machines=s.equipment.filter(e=>e.status==='operando'&&!e.nightShift&&s.employees.some(p=>p.role==='operador'&&p.station===e.id));
+ const machines=s.equipment.filter(e=>e.status==='operando'&&!e.nightShift&&s.employees.some(p=>scheduled(p,s.hour)&&p.role==='operador'&&p.station===e.id));
  if(!machines.length)return false;
- const ids=machines.map(e=>e.id),crew=s.employees.filter(e=>e.role==='operador'&&e.station&&ids.includes(e.station));
- w.overtime.push({day,requestedBy:s.employees.find(e=>e.role==='supervisor')?.name??'RH',status:'pendente',hours:2,equipmentIds:ids,estimatedCost:crew.reduce((n,e)=>n+e.wage*1.5*2,0),actualCost:0});
+ const ids=machines.map(e=>e.id),crew=s.employees.filter(e=>scheduled(e,s.hour)&&e.role==='operador'&&e.station&&ids.includes(e.station));
+ w.overtime.push({day,requestedBy:s.employees.find(e=>scheduled(e,s.hour)&&e.role==='supervisor'&&!e.life?.pause)?.name??s.employees.find(e=>scheduled(e,s.hour)&&e.role==='gestorRH'&&!e.life?.pause)?.name??'Equipe',status:'pendente',hours:2,equipmentIds:ids,estimatedCost:crew.reduce((n,e)=>n+e.wage*1.5*2,0),actualCost:0});
  s.paused=true;return true;
 }
 export type WorkforceAction =
@@ -27,6 +29,8 @@ export type WorkforceAction =
  | {type:'CANCEL_MANUFACTURING_ORDER'; id:string}
  | {type:'SET_MANUFACTURING_MODE'; mode:'automatico'|'ordens'}
  | {type:'DECIDE_OVERTIME'; approve:boolean; hours:1|2}
+ | {type:'TOGGLE_DAY_OFF'; employeeId:string; weekday:number}
+ | {type:'SET_BREAK'; employeeId:string; hours:1|2}
  | {type:'CHANGE_ROLE'; employeeId:string; role:RoleId}
  | {type:'PROMOTE_EMPLOYEE'; employeeId:string};
 export function applyWorkforce(s:GameState,a:WorkforceAction):string {
@@ -45,16 +49,28 @@ export function applyWorkforce(s:GameState,a:WorkforceAction):string {
   q.status=a.approve?'aprovada':'recusada';q.hours=a.hours;return a.approve?`Horas extras aprovadas: 18h às ${18+a.hours}h. Retome o relógio para continuar.`:'Horas extras recusadas. Retome o relógio quando desejar.';
  }
  const e=s.employees.find(e=>e.id===a.employeeId);if(!e)return 'Funcionário não encontrado.';
+ if(a.type==='TOGGLE_DAY_OFF'){
+  if(!Number.isInteger(a.weekday)||a.weekday<0||a.weekday>6)return 'Dia inválido.';
+  const days=e.daysOff??[];
+  e.daysOff=days.includes(a.weekday)?days.filter(d=>d!==a.weekday):[...days,a.weekday];
+  return 'Escala atualizada.';
+ }
+ if(a.type==='SET_BREAK'){
+  if(a.hours!==1&&a.hours!==2)return 'Intervalo inválido.';
+  e.breakHours=a.hours;
+  return 'Intervalo atualizado.';
+ }
  const career=w.careers[e.id]??{level:1,lastChangeDay:-999};
  if(day-career.lastChangeDay<7)return 'Aguarde 7 dias entre mudanças de carreira.';
  if(a.type==='PROMOTE_EMPLOYEE'){
   if(career.level>=3)return 'Nível máximo atingido.';
   if(e.skill<40+career.level*15)return `Promoção exige perícia ${40+career.level*15}.`;
-  career.level++;e.wage=Math.round(e.wage*1.1*100)/100;
+  remember(e,s.hour,"Recebi uma promoção!");career.level++;e.wage=Math.round(e.wage*1.1*100)/100;
  }else{
   const role=ROLE_MODELS.find(r=>r.roleId===a.role);if(!role||e.role===a.role)return 'Escolha outra função.';
   if(e.role==='operador'){for(const eq of s.equipment)eq.operators=eq.operators.filter(id=>id!==e.id);e.station=null;}
-  e.role=a.role;e.wage=Math.max(e.wage,role.baseWage);career.level=1;
+  const l=ensure(e);l.skills[e.role]=e.skill;l.xp=0;l.training=0;l.hours=0
+  e.skill=l.skills[a.role]??Math.min(70,Math.round(e.skill*.7));e.role=a.role;e.wage=Math.max(e.wage,role.baseWage);career.level=1;
  }
  career.lastChangeDay=day;w.careers[e.id]=career;
  const description=`${e.name}: ${ROLE_MODELS.find(r=>r.roleId===e.role)?.name}, nível ${career.level}; R$ ${e.wage.toFixed(2)}/h.`;

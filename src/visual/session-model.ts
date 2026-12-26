@@ -14,8 +14,9 @@ export const DEFAULT_SETTINGS: GameSettings = { labels: true, camera: 'home', st
  * hiring, money, products and later progression remain owned by the engine. */
 export function skipTutorial(state: GameState): GameState {
   if (state.tutorialCompleted) return state;
+  const {guide: _guide,...game}=state;
   return {
-    ...state,
+    ...game,
     introSeen: true,
     tutorialCompleted: true,
     tutorialStep: TUTORIAL_STEPS.length,

@@ -1,6 +1,9 @@
+import {storageAreas} from '../../game/warehouse'
+import {KanbanPanel} from '../KanbanPanel'
+import { ItemIcon } from '../ui/ItemIcon';
 import {forecast,atHour} from '../../game/engine';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
-import { PalletRackExpansion } from '../ui/PalletRackExpansion';
+import {inventory} from '../../game/modular';
 import { useState } from 'react';
 
 import { ITEM_MODELS, itemModel } from '../../game/content';
@@ -52,11 +55,11 @@ function ItemRow({ itemId }: { itemId: string }) {
     .reduce((sum, s) => sum + s.qty, 0);
 
   return (
-    <div className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
+    <div data-notice={"stock-"+itemId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
-            {model.name}
+            <ItemIcon id={model.itemId} size={36} />{model.name}
             {belowPoint && <Badge tone="amber">acabando</Badge>}
             {auto && <Badge tone="emerald">reposição automática</Badge>}
           </h4>
@@ -138,9 +141,10 @@ function ItemRow({ itemId }: { itemId: string }) {
 }
 
 export function InventoryStation() {
-  const { state, dispatch } = useGame();
-  const used = storageUsed(state);
-  const total = storageCapacity(state);
+  const { state, dispatch, setView } = useGame();
+  const areas=storageAreas(state);
+  const used = areas.used;
+  const total = areas.capacity;
   const plan=forecast(state);
   const hasKeeper = roleCount(state, 'almoxarife') > 0;
 
@@ -156,12 +160,12 @@ export function InventoryStation() {
 <HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Materiais", "label": "Comprar e repor materiais"}, {"tab": "Entregas", "label": "Ver entregas"}]}/><section className="supply-plan">
   <strong>Consumo previsto · próximas 24 h</strong>
   {ITEM_MODELS.filter(m=>plan.usage[m.itemId]||plan.incoming.some(s=>s.itemId===m.itemId)||stockLine(state,m.itemId)).map(m=>
-    <div key={m.itemId}><b>{m.name}</b> · {(stockLine(state,m.itemId)?.qty??0).toLocaleString('pt-BR')} {m.unit} no estoque
+    <div key={m.itemId}><b><ItemIcon id={m.itemId} size={24} />{m.name}</b> · {(stockLine(state,m.itemId)?.qty??0).toLocaleString('pt-BR')} {m.unit} no estoque
     <br/>Previsão de uso {(plan.usage[m.itemId]??0).toLocaleString('pt-BR')} {m.unit} · {plan.incoming.filter(s=>s.itemId===m.itemId).map(s=>s.arrivesAtHour<=state.hour?`${s.qty} aguardando descarga`:`+${s.qty} em ${atHour(s.arrivesAtHour)}`).join(' · ')||'Sem compra em trânsito'}
     {plan.risks.filter(r=>r.itemId===m.itemId).map(r=><p key={r.product}>Risco de parada · {r.product} em {atHour(r.hour)}</p>)}</div>)}
 </section><label className="cash-reserve-setting"><span>Reserva para reposição (R$)</span><input aria-label="Reserva mínima de caixa para reposição automática" type="number" min="0" step="100" value={state.autoReorderCashFloor??5000} onChange={e=>dispatch({type:'SET_CASH_RESERVE',value:Number(e.target.value)})}/><small>Compras automáticas preservam este saldo. Compras manuais seguem sua decisão.</small></label><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
-          label="Espaço usado"
+          label="Ocupação total"
           value={`${((used / total) * 100).toFixed(0)}%`}
           sub={`${formatInt(used)} de ${formatInt(total)}`}
           tone={used / total > 0.9 ? 'bad' : used / total > 0.7 ? 'warn' : 'good'}
@@ -171,7 +175,7 @@ export function InventoryStation() {
           value={formatMoney(stockValue(state))}
           sub="já pago, ainda não virou peça"
         />
-        <Stat label="Peças prontas no depósito" value={`${formatInt(finishedTotal(state))} un.`} />
+        <Stat label="Peças prontas no depósito" value={`${formatInt(finishedTotal(state)-areas.dispatch)} un.`} />
         <Stat
           label="Tem almoxarife?"
           value={hasKeeper ? 'Sim' : 'Não'}
@@ -179,18 +183,23 @@ export function InventoryStation() {
           tone={hasKeeper ? 'good' : 'warn'}
         />
       </div>
-<details className="panel-details"><summary>Expandir armazenagem e porta-pallets</summary><Card
+<details open className="panel-details"><summary>Capacidade por setor</summary><Card
         className="mb-5"
-        title="Espaço do galpão"
-        hint="Peça pronta também ocupa lugar: com o galpão cheio, a produção para de vez."
+        title={<><ItemIcon id="porta-paletes" />Armazenagem</>}
+        hint="Cada setor tem seu próprio limite em pontos."
 
       >
-        <Bar label="Ocupação" value={used} max={total} display={`${formatInt(used)} / ${formatInt(total)}`} />
-        <PalletRackExpansion state={state} onExpand={racks=>dispatch({type:'EXPAND_STORAGE',racks})}/>
+        {areas.zones.map(z=><div className="mb-3" key={z.name}>
+          <Bar label={z.name} value={z.used} max={z.capacity||1} display={formatInt(z.used)+' / '+formatInt(z.capacity)} />
+          {z.reserved>0&&<small>{formatInt(z.reserved)} pts reservados · </small>}
+          {z.free < -1e-8 && <strong>Capacidade excedida · {formatInt(-z.free)} pts</strong>}
+        </div>)}
+        <p>Expedição · {formatInt(areas.dispatch)} un. separadas para contratos</p>
+        <p className="my-3">Rack de almoxarifado · R$ 3.200 por +150 pts de insumos. Para produtos acabados, instale um porta-pallets.</p>
+        <button className="rounded bg-teal-700 p-3 text-white" onClick={()=>setView('imoveis')}>Construção modular</button>
         {!hasKeeper && (
           <p className="mt-3 text-xs text-amber-400">
-            Sem almoxarife contratado, o material que estraga vai sumindo hora a hora e o galpão
-            comporta 15% menos.
+            Sem almoxarife contratado, o material que estraga vai sumindo hora a hora e você perde o bônus de 15% nos racks.
           </p>
         )}
       </Card></details></>},
@@ -208,7 +217,7 @@ export function InventoryStation() {
           ))
         )}
       </Card></>},
-{label:"Materiais",content:<>{(['insumo', 'componente', 'suprimento'] as ItemCategory[]).map((category) => (
+{label:"Materiais",content:<><KanbanPanel/>{(['insumo', 'componente', 'suprimento'] as ItemCategory[]).map((category) => (
         <Card
           key={category}
           className="mb-5"

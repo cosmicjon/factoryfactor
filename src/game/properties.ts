@@ -1,3 +1,4 @@
+import {plots,extras,inside,storeBonus} from "./modular";
 // Imóveis: a unidade de operação e as filiais.
 //
 // O galpão era um número solto no estado (`storageCapacity`) que só crescia por
@@ -71,6 +72,7 @@ export const TENURE_LABEL: Record<PropertyTenure, string> = {
 };
 
 export const PROPERTIES: PropertyModel[] = [
+
   {
     propertyId: 'heranca-interior',
     name: 'Galpão da família',
@@ -205,7 +207,7 @@ export const PROPERTIES: PropertyModel[] = [
 ];
 
 export const propertyModel = (propertyId: string): PropertyModel =>
-  PROPERTIES.find((p) => p.propertyId === propertyId) ?? PROPERTIES[0];
+  [...PROPERTIES,...plots].find((p) => p.propertyId === propertyId) ?? PROPERTIES[0];
 
 /** O catálogo que aparece no mercado, sem o galpão herdado. */
 export const MARKET_PROPERTIES = PROPERTIES.filter((p) => p.acquirable);
@@ -214,11 +216,11 @@ export const MARKET_PROPERTIES = PROPERTIES.filter((p) => p.acquirable);
 
 /** Capacidade de armazenagem somada de todas as unidades ocupadas. */
 export const propertyCapacity = (state: GameState): number =>
-  (state.properties ?? []).reduce((sum, p) => sum + propertyModel(p.propertyId).capacity, 0);
+  storeBonus(state) + (state.properties ?? []).reduce((sum, p) => sum + propertyModel(p.propertyId).capacity, 0);
 
 /** Vagas de máquina somadas. Comprar equipamento acima disso é recusado. */
 export const machineSlots = (state: GameState): number =>
-  (state.properties ?? []).reduce((sum, p) => sum + propertyModel(p.propertyId).machineSlots, 0);
+  inside(state,"bay").length-3+extras(state,"bay").length + (state.properties ?? []).reduce((sum, p) => sum + propertyModel(p.propertyId).machineSlots, 0);
 
 /** Aluguel mensal somado das unidades locadas. */
 export const monthlyRent = (state: GameState): number =>
@@ -245,7 +247,7 @@ export interface LogisticsProfile {
  * vira um atalho barato para ter logística de metrópole com galpão rural.
  */
 export function logisticsProfile(state: GameState): LogisticsProfile {
-  const units = state.properties ?? [];
+  const units = (state.properties ?? []).filter(p=>!p.propertyId.startsWith("lote-"));
   const padrao = regionModel('interior');
   if (units.length === 0) {
     return {
@@ -325,3 +327,22 @@ export function missingForPropertyCredit(state: GameState): string[] {
 /** A unidade já está ocupada pela fábrica? */
 export const occupies = (state: GameState, propertyId: string): boolean =>
   (state.properties ?? []).some((p) => p.propertyId === propertyId);
+
+// Match existing machine bays by location before filling new or vacated slots.
+export function plannedState(state:GameState,modules:NonNullable<GameState['modules']>):GameState{
+ const result={...state,modules}
+ function positions(s:GameState){
+   const primary=inside(s,'bay'),remote=extras(s,'bay')
+   const name=(c:typeof primary[number])=>c.lot+'/'+c.i
+   return [...primary.map(name),...Array.from({length:machineSlots(s)-primary.length-remote.length},(_,n)=>'legacy/'+n),...remote.map(name)]
+ }
+ const before=positions(state),after=positions(result)
+ const free=new Set(after.map((_,i)=>i))
+ const order=state.equipment.map((_,i)=>{
+   const target=after.indexOf(before[state.slotOrder?.[i]??i])
+   return free.delete(target)?target:-1
+ })
+ const vacancies=[...free]
+ result.slotOrder=[...order.map(i=>i<0?vacancies.shift()??-1:i),...vacancies]
+ return result
+}

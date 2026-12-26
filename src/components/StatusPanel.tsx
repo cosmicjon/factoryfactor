@@ -30,7 +30,7 @@ export function StatusPanel() {
   const used = storageUsed(state);
   const total = storageCapacity(state);
   const inTransit = state.shipments.filter((s) => s.status === 'em_transito').length;
-  const tired = state.employees.filter((e) => e.fatigue > 60).length;
+  const tired = state.employees.filter((e) => Math.max(e.fatigue,e.life?.mental??0) > 60).length;
   const insatisfeitos = state.employees.filter((e) => e.morale < QUIT_THRESHOLD).length;
   const date = gameDate(Math.floor(state.hour / 24) + 1);
   const divida = totalDebt(state);
@@ -63,7 +63,7 @@ export function StatusPanel() {
         <Bar
           label="Satisfação da equipe"
           value={morale}
-          display={state.employees.length > 0 ? `${morale.toFixed(0)}%` : 'sem equipe'}
+          display={state.employees.length > 0 ? morale<45?"Baixa":morale<65?"Regular":"Boa" : 'sem equipe'}
           tone="violet"
         />
       </div>
@@ -96,15 +96,14 @@ export function StatusPanel() {
 
       {insatisfeitos > 0 && (
         <p className="mt-3 rounded-md bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
-          {insatisfeitos} pessoa(s) com satisfação abaixo de {QUIT_THRESHOLD}%. Quem passa dias
+          {insatisfeitos} pessoa(s) com satisfação crítica. Quem passa dias
           assim pede demissão e leva a experiência junto — veja o clima na estação Equipe.
         </p>
       )}
 
       {tired > 0 && (
         <p className="mt-3 rounded-md bg-amber-950/40 px-3 py-2 text-xs text-amber-300">
-          {tired} pessoa(s) com cansaço alto. Cansaço derruba ritmo e acabamento — o descanso só
-          acontece quando a máquina para à noite.
+          {tired} pessoa(s) com cansaço alto. Reveze a equipe e reduza as horas extras. A exaustão exige uma pausa.
         </p>
       )}
     </section>

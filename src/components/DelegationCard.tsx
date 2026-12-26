@@ -1,8 +1,10 @@
+import {desks,requirement,type Desk} from '../game/administration'
+import {dayOf} from '../game/selectors'
+import {assessment} from '../game/attributes'
 import { roleModel } from '../game/content';
 import {
   DELEGATION_AREAS,
   delegateFor,
-  delegateSummary,
   isDelegated,
 } from '../game/delegation';
 import { useGame } from '../game/context';
@@ -20,13 +22,16 @@ export function DelegationCard() {
     <Card
       className="mb-5"
       title="Delegar áreas"
-      hint="Cada área que você entrega a alguém deixa de precisar da sua atenção — e passa a render o que aquela pessoa rende."
+      hint="As tarefas administrativas usam horas livres do turno. A experiência influencia o prazo, o resultado e o detalhe dos avisos."
     >
       <div className="space-y-3">
         {DELEGATION_AREAS.map((area) => {
           const pessoa = delegateFor(state, area.id);
           const ligada = isDelegated(state, area.id);
           const cargo = roleModel(area.role);
+          const office=desks.includes(area.id as Desk)
+          const last=state.administration?.work.find(w=>w.area===area.id&&w.day===dayOf(state.hour))
+          const status=office&&state.delegation[area.id]?(last?.done?last.report:!pessoa?'Aguardando '+cargo.name:requirement(state,area.id as Desk)||(last?'Em andamento':'Aguardando horário livre')):''
 
           return (
             <div
@@ -48,7 +53,7 @@ export function DelegationCard() {
                   <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{area.what}</p>
                 </div>
 
-                {pessoa ? (
+                {pessoa||state.delegation?.[area.id] ? (
                   <label className="flex shrink-0 cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
@@ -69,14 +74,15 @@ export function DelegationCard() {
                 )}
               </div>
 
+              {status&&<p className="mt-2 text-sm"><strong>{last?.done?'✓ ': '◷ '}</strong>{last?.done?last.name+' · ':''}{status}</p>}
               {pessoa ? (
                 <div className="mt-2 rounded-md bg-slate-900/60 px-3 py-2">
                   <p className="text-xs text-slate-300">
                     <span className="font-medium text-slate-100">{pessoa.name}</span> · experiência{' '}
-                    {pessoa.skill} de 100
+                    {assessment(state,pessoa)[0]}
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-400">
-                    Com essa experiência, {delegateSummary(area.id, pessoa.skill)}.
+                    {area.limit}
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-500">{area.skillEffect}</p>
                 </div>

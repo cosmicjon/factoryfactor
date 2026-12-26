@@ -28,7 +28,8 @@ const TONE_STYLES: Record<string, string> = {
  * Um item da correspondência. Fechado mostra remetente e assunto; aberto mostra
  * o corpo e o botão que leva à estação onde a decisão é tomada.
  */
-function InboxRow({ item }: { item: InboxItem }) {
+type OpenItem = (item: InboxItem) => void;
+function InboxRow({ item,onOpen }: { item: InboxItem; onOpen?: OpenItem }) {
   const { setView } = useGame();
   const [open, setOpen] = useState(false);
   const style = PRIORITY_STYLE[item.priority];
@@ -70,7 +71,7 @@ function InboxRow({ item }: { item: InboxItem }) {
             <span className="text-[10px] uppercase tracking-wide text-slate-500">{style.label}</span>
             <button
               type="button"
-              onClick={() => setView(item.view)}
+              onClick={() => onOpen ? onOpen(item) : setView(item.view)}
               className="rounded-md bg-sky-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-sky-500"
             >
               {item.cta} →
@@ -90,11 +91,11 @@ function InboxRow({ item }: { item: InboxItem }) {
  * cobra mais cedo — e o histórico vira a segunda aba, para quando o jogador
  * quiser entender o que já passou.
  */
-export function InboxPanel() {
+export function InboxPanel({onOpen,entries,history}: {history?:boolean;onOpen?:OpenItem;entries?:InboxItem[]}) {
   const { state } = useGame();
-  const [tab, setTab] = useState<'entrada' | 'historico'>('entrada');
+  const [tab, setTab] = useState<'entrada' | 'historico'>(history?'historico':'entrada');
 
-  const items = inbox(state);
+  const items = entries ?? inbox(state);
   const counts = inboxCounts(items);
   const urgentes = counts.alta;
 
@@ -150,7 +151,7 @@ export function InboxPanel() {
           ) : (
             <ul className="space-y-1.5">
               {items.map((item) => (
-                <InboxRow key={item.id} item={item} />
+                <InboxRow onOpen={onOpen} key={item.id} item={item} />
               ))}
             </ul>
           )
@@ -177,7 +178,7 @@ export function InboxPanel() {
 
       {tab === 'entrada' && items.length > 0 && (
         <footer className="shrink-0 border-t border-slate-700/60 px-3 py-2 text-[11px] text-slate-500">
-          {counts.alta > 0 && <span className="text-rose-400">{counts.alta} urgente(s)</span>}
+          {counts.alta > 0 && <span className="text-rose-400">{counts.alta} {counts.alta===1?'urgente':'urgentes'}</span>}
           {counts.alta > 0 && (counts.media > 0 || counts.baixa > 0) && ' · '}
           {counts.media > 0 && <span className="text-amber-400">{counts.media} para hoje</span>}
           {counts.media > 0 && counts.baixa > 0 && ' · '}

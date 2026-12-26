@@ -16,7 +16,7 @@ export interface FinanceActivity {
 }
 const TITLES: Record<LedgerCategory, string> = {
   venda: 'Balcão', contrato: 'Contratos', insumo: 'Material', cmv: 'CMV', salario: 'Salários',
-  manutencao: 'Manutenção', energia: 'Energia', frete: 'Frete', armazenagem: 'Armazenagem',
+  manutencao: 'Manutenção', energia: 'Energia', frete: 'Frete', armazenagem: 'Armazenagem',taxas:'Taxas',sucata:'Sucata',
   investimento: 'Investimento', multa: 'Multa', marketing: 'Marketing', pesquisa: 'Pesquisa',
   aluguel: 'Aluguel', emprestimo: 'Financiamento', juros: 'Juros', aporte: 'Aporte',
   dividendo: 'Dividendos', recrutamento: 'Recrutamento', outros: 'Outros',

@@ -1,3 +1,5 @@
+import {rentProperty,buyProperty} from '../src/game/engine';
+import {plots} from '../src/game/modular';
 import assert from 'node:assert/strict';
 import { createInitialState } from '../src/game/initialState';
 import { reducer } from '../src/game/reducer';
@@ -50,17 +52,27 @@ const initialCapacity = storageCapacity(state);
 for (let i = 0; i < 20; i++) state = reducer(state, { type: 'EXPAND_STORAGE' });
 const expanded = checkLayout(state);
 assert.ok(storageCapacity(state) > initialCapacity);
-assert.ok(expanded.rackCount > initialPlan.rackCount && expanded.north < initialPlan.north);
+// Only four free modular cells. Production storage must not add material racks or grow the shell.
+assert.equal(expanded.rackCount,initialPlan.rackCount);
+assert.equal(expanded.north,initialPlan.north);
+assert.equal(expanded.palletRacks.length,initialPlan.palletRacks.length+4);
+assert.equal(storageCapacity(state),initialCapacity+600);
 
 // Acquire and return a real rental, using the original reducer and release rules.
-state = reducer(state, { type: 'RENT_PROPERTY', propertyId: 'interior-pequeno' });
+state=reducer(state,{type:'RENT_PROPERTY',propertyId:'lote-0'});
+const leased=state.properties.find(u=>u.propertyId==='lote-0')!;assert.ok(leased);
+state=reducer(state,{type:'RELEASE_PROPERTY',unitId:leased.id});assert.ok(!state.properties.some(p=>p.id===leased.id));
+for(const p of plots)state=reducer(state,{type:'BUY_PROPERTY',propertyId:p.propertyId});
+assert.equal(state.properties.length,plots.length+1);
+// Legacy non-modular units are only available in old games. Exercise the engine directly.
+assert.ok(rentProperty(state,'interior-pequeno'));
 const rented = state.properties.find(unit => unit.propertyId === 'interior-pequeno')!;
 assert.ok(rented); assert.ok(checkLayout(state).areas.some(area => area.id === rented.id));
 state = reducer(state, { type: 'RELEASE_PROPERTY', unitId: rented.id });
 assert.ok(!checkLayout(state).areas.some(area => area.id === rented.id));
 
-for (const model of MARKET_PROPERTIES) state = reducer(state, { type: 'BUY_PROPERTY', propertyId: model.propertyId });
-assert.equal(state.properties.length, MARKET_PROPERTIES.length + 1);
+for(const model of MARKET_PROPERTIES)assert.ok(buyProperty(state,model.propertyId));
+assert.equal(state.properties.length, MARKET_PROPERTIES.length + plots.length + 1);
 const availableSlots = machineSlots(state);
 for (let i = state.equipment.length; i < availableSlots; i++) state = reducer(state, { type: 'BUY_EQUIPMENT', modelId: state.equipment[0].modelId });
 assert.equal(state.equipment.length, availableSlots);

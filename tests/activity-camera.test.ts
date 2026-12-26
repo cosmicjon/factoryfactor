@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {ActivityCamera,lens,type Shot} from '../src/visual/activity-camera';
+const camera=new ActivityCamera();
+const a:Shot={point:[2,4],priority:2,id:'A',title:'Abastecimento'};
+const b:Shot={...a,id:'B',priority:5};
+assert.equal(camera.choose([],0),undefined);
+assert.equal(camera.choose([a],.1),a);
+assert.equal(camera.choose([a,b],.2),a);
+assert.equal(camera.choose([a,b],2),b);
+assert.equal(camera.choose([],.2),b);
+assert.deepEqual(camera.choose([],1,[3,6])?.point,[3,6]);
+assert.equal(camera.choose([],1),undefined);
+assert.equal(lens(42,64,0,1),lens(64,42,0,1));
+assert.ok(lens(64,42,20,4)<lens(64,42,0,1));
+assert.equal(lens(200,200,0,1),6);
+console.log('PASS activity camera: priority, continuity, idle, selection, zoom');

@@ -1,3 +1,5 @@
+import {PickupFlow} from './PickupFlow'
+import {signals} from '../components/People'
 import {useGame} from '../game/context';
 import {activity,jobs,roles,onDuty,type Job} from '../game/movement';
 import {roleModel} from '../game/content';
@@ -5,17 +7,24 @@ import {roleModel} from '../game/content';
 export function MovementPanel(){
  const {state:s,dispatch}=useGame();
  const m=s.movement;
+ const office=s.administration?.work.filter(w=>w.hour===s.hour)??[]
+ const notes=s.administration?.work.filter(w=>w.done&&w.hour<s.hour).slice(0,6)??[]
  const work=m?activity(m):[];
  return <section className="movement-panel">
+   <PickupFlow/>
    <h3>Movimentação da equipe</h3>
    {m?.waiting.length?<div className="move-wait">
      {m.waiting.map(t=><p key={t.job+t.key}><b>{jobs[t.job]} · {t.label}</b><br/>{t.qty.toLocaleString('pt-BR')} {t.unit??'un.'} · {t.reason} · {s.hour-t.since} h de espera</p>)}
-   </div>:<p>Sem tarefas pendentes.</p>}
-   <details open={!!work.length}><summary>Última hora · {work.length} {work.length===1?'atividade':'atividades'}</summary>
+   </div>:<p>Sem movimentações pendentes.</p>}
+   {notes.length>0&&<details><summary>Últimos informes da equipe</summary>
+     {notes.map(w=><p key={w.hour+w.area}><b>Dia {w.day} · {w.name} · {w.title}</b><br/>{w.report}</p>)}
+   </details>}
+   <details open={!!work.length||!!office.length}><summary>Última hora · {work.length+office.length} {work.length+office.length===1?'atividade':'atividades'}</summary>
+     {office.map(w=><p key={w.area}><b>{w.name} · {w.title}</b> · {w.report}</p>)}
      {work.map((t,i)=><p key={i}><b>{t.name}{t.support?' · apoio':''}</b> · {jobs[t.job]} · {t.label} · {t.qty.toLocaleString('pt-BR')} {t.unit??'un.'} · {t.minutes} min{m?.partial?.includes(t)?' · em andamento':''}</p>)}
      {s.employees.map(e=>{
-       const used=work.filter(t=>t.employeeId===e.id).reduce((n,t)=>n+t.minutes,0);
-       return used?<p key={e.id}>{e.name} · {used}/60 min · fadiga {Math.round(e.fatigue)}%</p>:null;
+       const used=(office.some(w=>w.employee===e.id)?60:0)+(m?.operation?.[e.id]??0)+work.filter(t=>t.employeeId===e.id).reduce((n,t)=>n+t.minutes,0);
+       return used?<p key={e.id}>{e.name} · {used}/60 min · {signals(e)}</p>:null;
      })}
    </details>
    {!!m?.cycles?.length&&<details><summary>Tempo de máquina · última hora</summary>

@@ -23,7 +23,7 @@ Object.assign(globalThis, { localStorage: {
 } });
 
 const economicState = (state: GameState) => {
-  const { introSeen, tutorialStep, tutorialCompleted, persistenceEnabled, unlocked, ...economy } = state;
+  const { introSeen, tutorialStep, tutorialCompleted, persistenceEnabled, unlocked, guide, ...economy } = state;
   return economy;
 };
 const free = createSession('new', DEFAULT_SETTINGS);

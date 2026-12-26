@@ -221,7 +221,7 @@ export function TutorialCard() {
 
   const onTarget = view === step.view;
   // Passos de leitura são confirmados pelo botão; os demais, pela ação real.
-  const isAckStep = step.completedBy.includes('TUTORIAL_ACK');
+  const isAckStep = step.completedBy.includes('TUTORIAL_ACK') && (step.id!=='resultado'||state.guide?.reviewed);
   const progresso = ((state.tutorialStep + 1) / TUTORIAL_STEPS.length) * 100;
 
   return (

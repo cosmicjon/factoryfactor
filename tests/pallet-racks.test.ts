@@ -17,15 +17,18 @@ const fullQuote=storageExpansionQuote(state,2);
 assert.equal(fullQuote.cost,Math.round(6000+initialCapacity*4));
 let next=reducer(state,{type:'EXPAND_STORAGE'});
 assert.equal(next.cash,state.cash-fullQuote.cost);
-assert.equal(next.storageExpansion,300);assert.equal(palletRackCount(next),4);
+assert.equal(next.storageExpansion,0);assert.equal(palletRackCount(next),4);
 assert.equal(storageCapacity(next),initialCapacity+300);
-assert.equal(next.ledger.filter(l=>l.description.includes('Expansão interna')).length,1);
-state=next;
+assert.equal(next.ledger.filter(l=>l.description.includes('Obra modular')).length,1);
+const initial=state;state=next;
 for(const racks of [1,1,2,1,2,2,1] as const){
+  if(palletRackCount(state)+racks>6){
+    const rejected=reducer(state,{type:"EXPAND_STORAGE",racks});assert.equal(rejected.cash,state.cash);assert.equal(palletRackCount(rejected),palletRackCount(state));state=initial;
+  }
   const before=structuredClone(state),quote=storageExpansionQuote(state,racks),oldPlan=floorPlan(state);
   next=reducer(state,{type:'EXPAND_STORAGE',racks});
   assert.equal(next.cash,state.cash-quote.cost);
-  assert.equal(next.storageExpansion,state.storageExpansion+150*racks);
+  assert.equal(next.storageExpansion,state.storageExpansion);
   assert.equal(storageCapacity(next)-storageCapacity(state),quote.capacity);
   assert.equal(palletRackCount(next),palletRackCount(state)+racks);
   assert.equal(machineSlots(next),slots);
@@ -33,6 +36,7 @@ for(const racks of [1,1,2,1,2,2,1] as const){
   assert.deepEqual(floorPlan(next).palletRacks.slice(0,oldPlan.palletRacks.length),oldPlan.palletRacks,'Existing racks keep their addresses as new modules arrive');
   state=next;
 }
+state=initial;
 const poor={...state,cash:storageExpansionQuote(state,1).cost-1};
 next=reducer(poor,{type:'EXPAND_STORAGE',racks:1});
 assert.equal(next.cash,poor.cash);assert.equal(next.storageExpansion,poor.storageExpansion);
@@ -71,7 +75,8 @@ for(let expansion=0;expansion<=6000;expansion+=150){
       ).length,1);
     }
     assert.ok(rack.point[1]-2.495>plan.north+.6);
-    assert.ok(rack.point[1]+2.495<plan.productionNorth-1);
+    if(plan.palletRacks.indexOf(rack)<2)assert.deepEqual(rack.point,[plan.palletRacks.indexOf(rack)?0:-6,-3])
+    else assert.ok(rack.point[1]+2.495<plan.productionNorth-1);
     assert.ok(Math.abs(rack.point[0])+1<9.5);
     assert.equal(bays.filter(b=>b.rackId===rack.id).reduce((n,b)=>n+b.levels,0),RACK_BAYS*RACK_LEVELS);
   }

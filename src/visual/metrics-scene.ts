@@ -55,7 +55,7 @@ export class MetricsScene {
     const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false }));
     sprite.position.set(...card.position); sprite.renderOrder = 6;
-    sprite.userData = { quantityBadge:true,spriteCanvas:canvas,pixelWidth:width,pixelHeight:height,detail:false };
+    sprite.userData = { quantityBadge:true,cardId:card.id,spriteCanvas:canvas,pixelWidth:width,pixelHeight:height,detail:false };
     this.quantities.add(sprite);
   }
   private clearQuantities() {

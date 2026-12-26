@@ -1,5 +1,6 @@
 import type { GameState } from './types';
-import { roleCount, storageCapacity } from './selectors';
+import {inventory,parts} from './modular'
+import { roleCount } from './selectors';
 
 export const RACK_CAPACITY = 150;
 export const RACK_STREETS = 4;
@@ -11,7 +12,10 @@ export type RackExpansion = 1 | 2;
  * correspond to two more; deriving this preserves old saves without charging
  * again or changing their capacity. Organization bonuses do not create racks. */
 export function palletRackCount(state:GameState):number {
-  return Math.max(1,state.properties.length)*2+Math.floor(Math.max(0,state.storageExpansion??0)/RACK_CAPACITY);
+  return inventory(state).filter(c=>c.k==='rack').length+legacyRacks(state)
+}
+export function legacyRacks(state:GameState):number {
+  return Math.max(1,state.properties.filter(p=>!p.propertyId.startsWith('lote-')).length)*2-2+Math.floor(Math.max(0,state.storageExpansion??0)/RACK_CAPACITY);
 }
 
 export function storageExpansionQuote(state:GameState,racks:RackExpansion=2){
@@ -19,6 +23,6 @@ export function storageExpansionQuote(state:GameState,racks:RackExpansion=2){
   return {
     racks,baseCapacity,
     capacity:baseCapacity*(roleCount(state,'almoxarife')>0?1.15:1),
-    cost:Math.round((6000+storageCapacity(state)*4)*racks/2),
+    cost:parts.rack[1]*racks,
   };
 }

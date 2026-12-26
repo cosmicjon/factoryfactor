@@ -43,7 +43,8 @@ const sold=tick(sales);
 assert.equal(sold.movement!.done.find(t=>t.job==='venda')!.employeeId,'vendedor');
 assert.equal(sold.movement!.done.find(t=>t.job==='expedicao_balcao')!.employeeId,'almoxarife');
 assert.equal(frame(sales,sold).sold,50-sold.finishedGoods['sup-100']);
-assert.equal(sold.ledger.filter(l=>l.category==='venda').length,1);
+assert.equal(sold.ledger.filter(l=>l.category==='venda').length,2);
+assert.equal(new Set(sold.collected!.map(q=>q.ticket)).size,2);
 
 let rush=shift();
 rush.employees=[worker('operador','Junior')];

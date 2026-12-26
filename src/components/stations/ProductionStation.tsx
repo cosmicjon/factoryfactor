@@ -1,3 +1,6 @@
+import {signals} from '../People'
+import {assessment} from '../../game/attributes'
+import { ItemIcon } from '../ui/ItemIcon';
 import { expectedCounterSales } from '../../game/selectors';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { ManufacturingOrdersPanel } from './WorkforcePanels';
@@ -77,7 +80,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
 
   return (
     <Card
-      title={model.name}
+      title={<> <ItemIcon id={model.modelId} size={26} />{model.name}</>}
       hint={model.description}
       action={
         <span className="flex items-center gap-1.5">
@@ -109,7 +112,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
             disabled={eq.status === 'manutencao' || eq.status === 'quebrado' || !report.staffed}
             onClick={() => dispatch({ type: 'START_EQUIPMENT', equipmentId: eq.id })}
           >
-            Colocar em operação
+            <span data-notice={"start-"+eq.id}>Colocar em operação</span>
           </Button>
         )}
         {canMaintain && (
@@ -193,7 +196,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
               <Row
                 key={e.id}
                 label={e.name}
-                hint={`experiência ${e.skill} · cansaço ${e.fatigue.toFixed(0)}%`}
+                hint={`${assessment(state,e)[0]} · ${signals(e)}`}
                 value={
                   <Button
                     size="sm"
@@ -211,6 +214,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
           {assigned.length < model.operatorsRequired && (
             <select
               className="mt-2 w-full rounded-md border border-slate-600 bg-slate-900 px-2 py-1.5 text-sm text-slate-100"
+              data-notice={"assign-"+eq.id}
               aria-label={`Alocar operador em ${model.name}`}
               value=""
               onChange={(e) =>
@@ -223,7 +227,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
               </option>
               {freeOperators.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name} — experiência {e.skill}
+                  {e.name} — {assessment(state,e)[0]}
                 </option>
               ))}
             </select>
@@ -240,7 +244,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
             report.tools.map((t) => (
               <Row
                 key={t.tool.id}
-                label={t.name}
+                label={<> <ItemIcon id={t.tool.modelId} size={26} />{t.name}</>}
                 hint={
                   t.tool.durability <= 0
                     ? 'gasta — não rende mais nada'
@@ -414,7 +418,7 @@ export function ProductionStation() {
           sub={`estado médio ${avgIntegrity.toFixed(0)}%`}
           tone={avgIntegrity > 60 ? 'good' : avgIntegrity > 25 ? 'warn' : 'bad'}
         />
-      </div><div className="compact-list">{state.equipment.map(eq=>{const report=equipmentReport(state,eq);return <article key={eq.id}><div><strong>{report.model.name}</strong><small>{report.blocker??(isRunningNow(state,eq)?'Em operação':eq.status==='operando'?'Fora do turno':STATUS_LABEL[eq.status])}</small></div><span className="list-value">{Math.round(eq.integrity)}%<small>estado</small></span></article>;})}</div><details className="panel-details"><summary>Como a produção automática funciona</summary><p className="mb-4 rounded border border-slate-600 p-3 text-sm">Procura estimada do balcão: {Math.round(expectedCounterSales(state))} peças/dia. A produção automática mantém cerca de um dia dessa procura em estoque, além das necessidades de contratos. Use ordens para definir lotes.</p></details></>},
+      </div><div className="compact-list">{state.equipment.map(eq=>{const report=equipmentReport(state,eq);return <article key={eq.id}><div><strong><ItemIcon id={eq.modelId} size={28} />{report.model.name}</strong><small>{report.blocker??(isRunningNow(state,eq)?'Em operação':eq.status==='operando'?'Fora do turno':STATUS_LABEL[eq.status])}</small></div><span className="list-value">{Math.round(eq.integrity)}%<small>estado</small></span></article>;})}</div><details className="panel-details"><summary>Como a produção automática funciona</summary><p className="mb-4 rounded border border-slate-600 p-3 text-sm">Procura estimada do balcão: {Math.round(expectedCounterSales(state))} peças/dia. A produção automática mantém cerca de um dia dessa procura em estoque, além das necessidades de contratos. Use ordens para definir lotes.</p></details></>},
 {label:"Máquinas",content:<><div className="space-y-4">
         {state.equipment.map((eq) => (
           <EquipmentCard key={eq.id} eq={eq} />
@@ -441,7 +445,7 @@ export function ProductionStation() {
                 return (
                   <Row
                     key={tool.id}
-                    label={model.name}
+                    label={<> <ItemIcon id={model.modelId} size={26} />{model.name}</>}
                     hint={host}
                     value={
                       <span className="flex items-center gap-2">
@@ -474,7 +478,7 @@ export function ProductionStation() {
             {TOOL_MODELS.map((model) => (
               <div key={model.modelId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
                 <div className="flex items-start justify-between gap-2">
-                  <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                  <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.modelId} size={36} />{model.name}</h4>
                   <Badge tone="sky">
                     {model.worksWith.map((t) => FAMILY_LABEL[t] ?? t).join(' · ')}
                   </Badge>
@@ -520,7 +524,7 @@ export function ProductionStation() {
           {EQUIPMENT_MODELS.map((model) => (
             <div key={model.modelId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
               <div className="flex items-start justify-between gap-2">
-                <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.modelId} size={36} />{model.name}</h4>
                 <Badge tone="violet">{FAMILY_LABEL[model.tag] ?? model.tag}</Badge>
               </div>
               <p className="mt-1 text-xs text-slate-400">{model.description}</p>

@@ -1,454 +1,153 @@
-import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
-import { useState } from 'react';
-
-import { shortDate } from '../../game/calendar';
-import { useGame } from '../../game/context';
-import { installmentFor } from '../../game/finance';
-import {
-  DOWN_PAYMENT,
-  MARKET_PROPERTIES,
-  PROPERTY_CREDIT_DAY,
-  PROPERTY_RATE,
-  PROPERTY_TERMS,
-  SIZE_LABEL,
-  TENURE_LABEL,
-  downPaymentFor,
-  financedAmount,
-  logisticsProfile,
-  machineSlots,
-  missingForPropertyCredit,
-  monthlyRent,
-  occupies,
-  propertyCapacity,
-  propertyModel,
-  regionFootprint,
-  rentDeposit,
-  type PropertyModel,
-} from '../../game/properties';
-import { REGIONS, regionModel } from '../../game/regions';
-import { canRelease, dayOf, formatInt, formatMoney, storageUsed } from '../../game/selectors';
-import type { Property } from '../../game/types';
-import { Badge, Bar, Button, Card, Empty, PageTitle, Row, Stat } from '../ui/kit';
-
-const REGION_TONE: Record<string, 'violet' | 'sky' | 'emerald'> = {
-  metropole: 'violet',
-  interior: 'sky',
-  rural: 'emerald',
-};
-
-/**
- * O mapa. Três regiões, e o que cada uma cobra em dinheiro e devolve em tempo.
- * A operação não fica "numa" região: ela se espalha, e o desempenho logístico é
- * a média das unidades ponderada pelo tamanho de cada uma.
- */
-function RegionMap() {
-  const { state } = useGame();
-  const footprint = regionFootprint(state);
-  const perfil = logisticsProfile(state);
-  const dominante = regionModel(perfil.dominant);
-
-  return (
-    <Card
-      className="mb-5"
-      title="Onde a fábrica está"
-      hint="A região decide quanto tempo a carga leva para chegar ao cliente e quanto o material demora para chegar a você. Metro quadrado barato e prazo curto não moram no mesmo lugar."
-    >
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        <Stat
-          label="Entrega ao cliente"
-          value={`${perfil.deliveryFactor.toFixed(2)}×`}
-          sub={
-            perfil.deliveryFactor < 1
-              ? `${((1 - perfil.deliveryFactor) * 100).toFixed(0)}% mais rápida que a referência`
-              : perfil.deliveryFactor > 1
-                ? `${((perfil.deliveryFactor - 1) * 100).toFixed(0)}% mais lenta que a referência`
-                : 'no padrão de referência'
-          }
-          tone={perfil.deliveryFactor <= 1 ? 'good' : 'warn'}
-        />
-        <Stat
-          label="Chegada de material"
-          value={`${perfil.supplyFactor.toFixed(2)}×`}
-          sub="multiplica o prazo do fornecedor"
-          tone={perfil.supplyFactor <= 1 ? 'good' : 'warn'}
-        />
-        <Stat
-          label="Frete por peça"
-          value={`${perfil.freightFactor.toFixed(2)}×`}
-          sub="quando não há caminhão próprio"
-          tone={perfil.freightFactor <= 1 ? 'good' : 'warn'}
-        />
-      </div>
-
-      <p className="mb-3 text-xs text-slate-400">
-        A operação é predominantemente de <strong className="text-slate-200">{dominante.name}</strong> —{' '}
-        {dominante.logistics}.
-      </p>
-
-      <div className="space-y-2">
-        {REGIONS.map((region) => {
-          const dados = footprint.find((f) => f.region === region.regionId);
-          const presente = (dados?.units ?? 0) > 0;
-
-          return (
-            <div
-              key={region.regionId}
-              className={`rounded-lg border p-3 ${
-                presente
-                  ? 'border-slate-600 bg-slate-900/60'
-                  : 'border-dashed border-slate-700 bg-slate-900/30'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className={`text-sm font-medium ${presente ? 'text-slate-100' : 'text-slate-400'}`}>
-                  {region.name}
-                </h4>
-                <Badge tone={presente ? REGION_TONE[region.regionId] : 'slate'}>
-                  {presente
-                    ? `${dados?.units} unidade(s) · ${formatInt(dados?.capacity ?? 0)} pontos`
-                    : 'sem unidade'}
-                </Badge>
-              </div>
-              <p className="mt-1 text-xs text-slate-400">{region.description}</p>
-              <p className="mt-1 text-[11px] text-slate-500">
-                Logística: {region.logistics} · metro quadrado{' '}
-                {region.priceFactor === 1
-                  ? 'na referência'
-                  : region.priceFactor > 1
-                    ? `${region.priceFactor.toFixed(1)}× mais caro`
-                    : `${(1 / region.priceFactor).toFixed(1)}× mais barato`}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-    </Card>
-  );
+import {useMemo} from 'react'
+import {materialSlots} from '../../game/warehouse'
+import {volume,shelves} from '../../game/kanban'
+import {floorPlan,equipmentPoint} from '../../visual/plant-layout'
+import {expeditionPallets} from '../../visual/expedition-model'
+import {point} from '../../game/modular'
+import {storageAreas,storageProblem} from '../../game/warehouse'
+import {useState,useEffect} from 'react'
+import {useGame} from '../../game/context'
+import {home,inventory,capacityOf,starter,connected,plots,parts,quote,problem,same,type Cell} from '../../game/modular'
+import {machineSlots,missingForPropertyCredit} from '../../game/properties'
+import {storageCapacity,storageUsed,availableCash,formatMoney} from '../../game/selectors'
+import './modules.css'
+type Tool=Cell['k']|'move'|'remove'|'turn'
+const tools={...Object.fromEntries(Object.entries(parts).map(([k,v])=>[k,v[0]])),move:'Mover',turn:'Girar',remove:'Remover'}
+export function PropertiesPanel({onLocateUnit}:{onLocateUnit?:(id:string)=>void}={}){
+ const {state:s,dispatch}=useGame()
+ const [idx,choose]=useState(-1),[tool,setTool]=useState<Tool>('bay'),[origin,pick]=useState(-1)
+ const [history,record]=useState<Cell[][]>([]),[redo,store]=useState<Cell[][]>([])
+ const [selected,select]=useState(0),[dest,target]=useState(0)
+ const [saved,save]=useState<Cell[]>(()=>{try{return JSON.parse(localStorage.getItem('ff-layout-v1')||'[]')}catch{return []}})
+ const [term,months]=useState(24),[notice,tell]=useState('')
+ const central=idx<0
+ const p=central?{...plots[0],propertyId:home,name:'Galpão inicial',x:0,z:-3}:plots[idx],lot=p.propertyId,unit=s.properties.find(u=>u.propertyId===lot)
+ const ids=s.properties.map(u=>u.propertyId)
+ const cells=history[history.length-1]??inventory(s),local=cells.filter(c=>c.lot===lot)
+ useEffect(()=>{
+   const send=(detail:unknown)=>window.dispatchEvent(new CustomEvent('ff:preview',{detail}))
+   if(unit&&history.length)send({id:unit.id,cells})
+   return ()=>{send(null)}
+ },[history,unit?.id])
+ const usage=useMemoUsage(s,lot)
+ const at=(i:number)=>local.find(c=>c.i===i)
+ const cost=quote(s,cells),draft={...s,modules:cells},cash=availableCash(s)
+ const error=problem(s,cells)||(machineSlots(draft)<s.equipment.length?'Há máquinas sem vaga':storageProblem(s,draft)?storageProblem(s,draft)+' sem espaço para estoque e reservas':cost>cash?'Saldo insuficiente':'')
+ function change(next:Cell[]){
+ const reason=problem(s,next)
+ if(reason){tell(reason);return}
+ record([...history,next]);store([]);pick(-1);tell('')
+ }
+ function click(i:number){
+ const c=at(i),rest=cells.filter(d=>!c||!same(c,d))
+ if(tool==='move'){
+ if(origin<0){if(c)pick(i);return}
+ if(!c)change(cells.map(d=>d===at(origin)?{...d,i}:d))
+ else pick(i)
+ }else if(tool==='turn'){if(c&&['shelf','wall','gate','bay'].includes(c.k))change(cells.map(d=>d===c?{...c,r:(c.r+1)%4}:d));else tell('Gire uma estante, divisória, passagem ou vaga de produção.')}
+ else if(tool==='remove'){if(c)change(rest)}
+ else if(!c)change([...cells,{lot,i,k:tool,r:0}])
+ else tell('Use Mover ou Remover para liberar a posição.')
+ }
+ function preset(count:number,racks:number){
+ if(central){
+   const next=cells.filter(c=>c.lot!==home)
+   const list=[...starter]
+   if(count===4)list.push({lot,i:5,k:'bay',r:0},{lot,i:0,k:'shelf',r:0})
+   if(count===0)list.push({lot,i:5,k:'rack',r:0},{lot,i:0,k:'rack',r:0},{lot,i:1,k:'warehouse',r:0})
+   if(count===2)list.push({lot,i:0,k:'locker',r:0},{lot,i:2,k:'shelf',r:0})
+   change([...next,...list]);return
+ }
+ const slots=[0,1,2,3,8,9,10,11].sort((a,b)=>Math.abs(p.x-9+a%4*6)-Math.abs(p.x-9+b%4*6))
+ const next=cells.filter(c=>c.lot!==lot)
+ slots.slice(0,count+racks).forEach((i,n)=>next.push({lot,i,k:n<racks?(n%2?'warehouse':'rack'):'bay',r:0}))
+ for(let i=4;i<=7;i++)next.push({lot,i,k:'aisle',r:0})
+ change(next)
+ }
+ function reset(){record([]);store([]);pick(-1);tell('')}
+ function recommend(){
+   const {warehouse,production}=storageAreas(draft)
+   const needsRack=Math.max(warehouse.load,production.load)>.7
+   const kind=warehouse.load>production.load?'warehouse':'rack'
+   const candidates=(central?[0,1,2,3,4,5,6,7,8]:[0,1,2,3,8,9,10,11]).filter(i=>!at(i))
+   const options=candidates.map(i=>{
+     const x=central?-6+i%3*6:p.x-9+i%4*6,z=central?-9+Math.floor(i/3)*6:p.z+(i<4?-6:6)
+     const route=Math.abs(x-(needsRack?0:-18))+Math.abs(z-(needsRack?-5:2))
+     const neighbors=local.filter(c=>Math.floor(c.i/4)===Math.floor(i/4)&&Math.abs(c.i-i)===1).length
+     return {i,score:route+neighbors*3}
+   }).sort((a,b)=>a.score-b.score)
+   if(!options.length){tell('Não há células livres fora do corredor.');return}
+   const i=options[0].i
+   change([...cells,{lot,i,k:needsRack?kind:'bay',r:0}])
+   tell((needsRack?parts[kind][0]:'Vaga de produção')+' · sugestão na célula '+(i+1)+' por distância e espaço livre nas laterais.')
+ }
+ const locked=!connected([...ids,lot])
+ return <div className="ffplan">
+ <strong>Mercado industrial</strong><p>Personalize a fábrica herdada ou escolha um lote vizinho. O equipamento inicial já está pago.</p>
+ <details><summary>Realocar máquinas · fábrica e anexos</summary>
+ <p>Escolha a máquina e a vaga de destino. Se estiver ocupada, as máquinas trocam de lugar.</p>
+ <select value={selected} onChange={e=>select(+e.target.value)}>{s.equipment.map((e,i)=><option key={e.id} value={i}>{e.modelId} · vaga {(s.slotOrder?.[i]??i)+1}</option>)}</select>
+ <select value={dest} onChange={e=>target(+e.target.value)}>{Array.from({length:machineSlots(s)},(_,i)=>{
+ const bays=s.modules?.filter(c=>c.k==='bay'&&c.lot!==home)||[],c=bays[i-machineSlots(s)+bays.length]
+ return <option key={i} value={i}>{i+1} · {c?plots.find(p=>p.propertyId===c.lot)?.name+' / '+(c.i+1):'Galpão'}</option>
+ })}</select>
+ <button disabled={!!history.length||cash<250||dest===(s.slotOrder?.[selected]??selected)} onClick={()=>dispatch({type:'MOVE_BAY',index:selected,dest})}>Realocar · R$ 250</button>
+ </details>
+ <div className="lands">{[2,0,-1,4,6,3,1,-2,5,7].map(j=>j<0?<button key={j} className={central?'on':''} onClick={()=>{choose(-1);pick(-1);tell('')}}>{j===-1?'Fábrica':'inicial'}</button>:<button key={j} className={idx===j?'on':''} onClick={()=>{choose(j);pick(-1);tell('')}}>{j+1}<small>{ids.includes(plots[j].propertyId)?'Ativo':connected([...ids,plots[j].propertyId])?'Livre':'Isolado'}</small></button>)}</div>
+ <h3>{p.name} · {unit?.tenure??'480 m²'}</h3>
+ {!unit?locked?<p>Adquira primeiro um lote vizinho ligado à fábrica.</p>:<>
+ <p>Disponível {formatMoney(cash)} · A caução equivale a um aluguel.</p>
+ <button disabled={cash<p.monthlyRent} onClick={()=>dispatch({type:'RENT_PROPERTY',propertyId:lot})}>Alugar · {formatMoney(p.monthlyRent)}/mês</button>
+ <button disabled={cash<p.price} onClick={()=>dispatch({type:'BUY_PROPERTY',propertyId:lot})}>Comprar · {formatMoney(p.price)}</button>
+ <p>Financiamento · 20% de entrada · 1,4% ao mês</p>
+ <select value={term} onChange={e=>months(+e.target.value)}>{[24,36,48].map(t=><option key={t} value={t}>{t} meses</option>)}</select>
+ <button disabled={!!missingForPropertyCredit(s).length||cash<p.price*.2} onClick={()=>dispatch({type:'FINANCE_PROPERTY',propertyId:lot,termMonths:term})}>{missingForPropertyCredit(s).length?'Disponível após 90 dias':'Financiar · entrada '+formatMoney(p.price*.2)}</button></>:<>
+ <button onClick={()=>onLocateUnit?.(unit.id)} disabled={!!history.length}>Ver lote em 3D</button>
+ {unit.tenure==='alugado'&&<button disabled={!!local.length||!!history.length||!connected(ids.filter(id=>id!==lot))} onClick={()=>dispatch({type:'RELEASE_PROPERTY',unitId:unit.id})}>Devolver lote vazio</button>}
+ <div className="ffstats"><span>Área livre<b>{(central?9-local.length:8-local.filter(c=>c.i<4||c.i>7).length)*36} m²</b></span><span>Vagas<b>{local.filter(c=>c.k==='bay').length}</b></span><span>Armazenagem<b>{local.reduce((n,c)=>n+capacityOf(c.k),central?600:0)} pts</b></span></div>
+ {!history.length&&usage.length>0&&<p><b>Em uso neste local</b> · {usage.join(' · ')}</p>}
+ <p>{central?'324 m² editáveis. Os quatro racks de materiais ficam na área fixa e somam 600 pontos. Mantenha dois racks de saída e uma vaga.':'288 m² de instalação, 144 m² de circulação e 48 m² de margens.'}</p>
+ <button onClick={recommend}>Sugerir expansão</button>
+ <h3>Projetos prontos · substituir a grade</h3>
+ <button onClick={()=>preset(1,0)}>{central?'Original':'Econômico'}</button><button onClick={()=>preset(2,2)}>Misto</button><button onClick={()=>preset(4,2)}>Produtivo</button><button onClick={()=>preset(0,4)}>Depósito</button>
+ {!central&&<p>Depósito · 2 racks de insumos e 2 porta-pallets. Misto e Produtivo · 1 de cada.</p>}
+ <h3>Custom · {origin>=0?'toque no destino':'escolha e toque na grade'}</h3>
+ <div className="ffcatalog">{(Object.keys(parts) as Cell['k'][]).map(k=><button key={k} className={tool===k?'on':''} onClick={()=>{setTool(k);pick(-1);tell('')}}>
+ <b>{parts[k][3]} · {parts[k][0]}</b><span>{formatMoney(parts[k][1])}</span><small>{k==='shelf'?'90 pontos · picking compartilhado':k==='warehouse'?'+150 pts · insumos':k==='locker'?'+60 pts · componentes e lubrificante + gavetas de ferramentas':k==='rack'?'+150 pts · acabados':k==='bay'?'+1 vaga':'Infraestrutura'}</small></button>)}</div>
+ <p>Cada posição reserva 36 m² com área de serviço. Mover ou girar custa R$ 250. Remover custa R$ 150.</p>
+ {Object.entries(tools).filter(([k])=>!(k in parts)).map(([k,v])=><button key={k} className={tool===k?'on':''} onClick={()=>{setTool(k as Tool);pick(-1);tell('')}}>{v}</button>)}
+ {notice&&<p role="alert">{notice}</p>}
+ <div className="blocks" style={{gridTemplateColumns:central?"repeat(3,1fr)":undefined}}>{Array.from({length:central?9:12},(_,i)=>{
+ const c=at(i),m=c&&parts[c.k]
+ return <button key={i} aria-label={'Célula '+(i+1)+(m?' '+m[0]:'')} style={{background:m?.[2],color:m?'white':undefined,outline:i===origin?'3px solid orange':''}} onClick={()=>click(i)}>{m&&c?<>{m[3]}{['bay','shelf','wall','gate'].includes(c.k)&&'↑→↓←'[c.r]}</>:!central&&i>=4&&i<=7?'↔':'+'}</button>
+ })}</div>
+ <button disabled={!local.length} onClick={()=>{try{localStorage.setItem('ff-layout-v1',JSON.stringify(local));save(local);tell('Modelo salvo neste dispositivo.')}catch{tell('Armazenamento local indisponível.')}}}>Salvar modelo</button>
+ <button disabled={!saved.length} onClick={()=>change([...cells.filter(c=>c.lot!==lot),...saved.map(c=>({...c,lot}))])}>Aplicar modelo</button>
+ <p>P · vaga de máquina. M · almoxarifado. R · acabados. A · componentes. E · estante compartilhada. Ajuste a reposição em Estoque → Materiais. A máquina é comprada em Produção.</p>
+ <button disabled={!history.length} onClick={()=>{store([...redo,cells]);record(history.slice(0,-1));pick(-1)}}>Desfazer</button>
+ <button disabled={!redo.length} onClick={()=>{record([...history,redo[redo.length-1]!]);store(redo.slice(0,-1))}}>Refazer</button>
+ </>}
+ {!!history.length&&<footer><b>Orçamento · {formatMoney(cost)}</b><p>Saldo disponível após a obra · {formatMoney(cash-cost)}</p><p>Variação de estoque · {Math.round(storageCapacity(draft)-storageCapacity(s))} pts</p><p>{machineSlots(draft)} vagas · {Math.round(storageCapacity(draft))} pontos totais</p>
+ {error&&<p>{error}</p>}<button className="on" disabled={!!error} onClick={()=>{dispatch({type:'BUILD_PLAN',cells});reset();if(unit)onLocateUnit?.(unit.id)}}>Confirmar obra</button><button onClick={reset}>Descartar</button></footer>}
+ </div>
 }
 
-/** Uma unidade que a fábrica ocupa hoje. */
-function UnitCard({ unit, onLocateUnit }: { unit: Property; onLocateUnit?: (id: string) => void }) {
-  const { state, dispatch } = useGame();
-  const model = propertyModel(unit.propertyId);
-  const region = regionModel(model.region);
-  const loan = unit.loanId ? state.loans.find((l) => l.id === unit.loanId) : null;
-  const impedimento = canRelease(state, unit);
-
-  return (
-    <div className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
-          <p className="text-xs text-slate-400">
-            {region.name} · porte {SIZE_LABEL[model.size].toLowerCase()} · ocupada desde{' '}
-            {shortDate(unit.acquiredDay)}
-          </p>
-        </div>
-        <Badge
-          tone={
-            unit.tenure === 'alugado' ? 'amber' : unit.tenure === 'financiado' ? 'sky' : 'emerald'
-          }
-        >
-          {TENURE_LABEL[unit.tenure]}
-        </Badge>
-      </div>
-
-      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-400 sm:grid-cols-4">
-        <span>{formatInt(model.capacity)} pontos de armazenagem</span>
-        <span>{model.machineSlots} vaga(s) de máquina</span>
-        <span>
-          {unit.tenure === 'alugado'
-            ? `${formatMoney(model.monthlyRent)}/mês`
-            : unit.tenure === 'financiado' && loan
-              ? `parcela ${formatMoney(loan.installment)}`
-              : 'sem custo mensal'}
-        </span>
-        <span>{region.short}</span>
-      </div>
-
-      {unit.tenure === 'financiado' && loan && (
-        <div className="mt-2">
-          <Bar
-            label="Financiamento"
-            value={loan.installmentsPaid}
-            max={loan.termMonths}
-            display={`${loan.installmentsPaid} de ${loan.termMonths} parcelas · saldo ${formatMoney(loan.outstanding)}`}
-            tone="blue"
-          />
-          <p className="mt-1 text-[11px] text-slate-500">
-            Ao quitar, a unidade passa a ser da fábrica e a parcela some.
-          </p>
-        </div>
-      )}
-
-      {onLocateUnit && <div className="mt-3"><Button size="sm" variant="ghost" onClick={() => onLocateUnit(unit.id)}>Localizar planta</Button></div>}
-
-      {unit.tenure === 'alugado' && (
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-500">{impedimento ?? 'Pode ser devolvido.'}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={impedimento !== null}
-            title={impedimento ?? 'Encerra a locação e a mensalidade.'}
-            onClick={() => dispatch({ type: 'RELEASE_PROPERTY', unitId: unit.id })}
-          >
-            Devolver
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Um imóvel do mercado, com as três formas de entrar nele. */
-function MarketCard({ model }: { model: PropertyModel }) {
-  const { state, dispatch } = useGame();
-  const [term, setTerm] = useState(PROPERTY_TERMS[0]);
-
-  const region = regionModel(model.region);
-  const ocupado = occupies(state, model.propertyId);
-  const caucao = rentDeposit(model);
-  const entrada = downPaymentFor(model);
-  const parcela = installmentFor(financedAmount(model), PROPERTY_RATE, term);
-  const faltaCredito = missingForPropertyCredit(state);
-
-  return (
-    <div
-      className={`rounded-lg border p-3 ${
-        ocupado ? 'border-emerald-800/60 bg-emerald-950/20' : 'border-slate-700/50 bg-slate-900/50'
-      }`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
-          <p className="text-xs text-slate-400">
-            {region.name} · porte {SIZE_LABEL[model.size].toLowerCase()}
-          </p>
-        </div>
-        <span className="flex items-center gap-1.5">
-          <Badge tone={REGION_TONE[model.region]}>{region.short}</Badge>
-          {ocupado && <Badge tone="emerald">já é sua</Badge>}
-        </span>
-      </div>
-
-      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{model.description}</p>
-
-      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-400 sm:grid-cols-4">
-        <span>{formatInt(model.capacity)} pontos</span>
-        <span>{model.machineSlots} vaga(s) de máquina</span>
-        <span>{formatMoney(model.monthlyRent)}/mês de aluguel</span>
-        <span>{formatMoney(model.price)} à vista</span>
-      </div>
-
-      {!ocupado && (
-        <details className="panel-details"><summary>Alugar, financiar ou comprar</summary><div className="mt-3 grid gap-2 md:grid-cols-3">
-          {/* Locação */}
-          <div className="rounded-md border border-slate-700/60 bg-slate-900/60 p-2.5">
-            <p className="text-xs font-medium text-slate-200">Alugar</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
-              {formatMoney(model.monthlyRent)} por mês. Caução de {formatMoney(caucao)} na
-              assinatura. Entra rápido e nunca vira seu.
-            </p>
-            <div className="mt-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={state.cash < caucao}
-                title={state.cash < caucao ? 'Caixa insuficiente para a caução' : undefined}
-                onClick={() => dispatch({ type: 'RENT_PROPERTY', propertyId: model.propertyId })}
-              >
-                Alugar · {formatMoney(caucao)}
-              </Button>
-            </div>
-          </div>
-
-          {/* Financiamento */}
-          <div className="rounded-md border border-slate-700/60 bg-slate-900/60 p-2.5">
-            <p className="text-xs font-medium text-slate-200">Financiar</p>
-            {faltaCredito.length > 0 ? (
-              <p className="mt-0.5 text-[11px] leading-relaxed text-amber-300">
-                Abre com {PROPERTY_CREDIT_DAY} dias de operação — falta {faltaCredito.join(' · ')}.
-              </p>
-            ) : (
-              <>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
-                  {(DOWN_PAYMENT * 100).toFixed(0)}% de entrada ({formatMoney(entrada)}) e{' '}
-                  {term} parcelas de {formatMoney(parcela)} a{' '}
-                  {(PROPERTY_RATE * 100).toFixed(1)}% ao mês.
-                </p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {PROPERTY_TERMS.map((option) => (
-                    <Button
-                      key={option}
-                      size="sm"
-                      variant={term === option ? 'primary' : 'ghost'}
-                      onClick={() => setTerm(option)}
-                    >
-                      {option}m
-                    </Button>
-                  ))}
-                </div>
-                <div className="mt-2">
-                  <Button
-                    size="sm"
-                    disabled={state.cash < entrada}
-                    title={state.cash < entrada ? 'Caixa insuficiente para a entrada' : undefined}
-                    onClick={() =>
-                      dispatch({
-                        type: 'FINANCE_PROPERTY',
-                        propertyId: model.propertyId,
-                        termMonths: term,
-                      })
-                    }
-                  >
-                    Financiar · {formatMoney(entrada)}
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Aquisição */}
-          <div className="rounded-md border border-slate-700/60 bg-slate-900/60 p-2.5">
-            <p className="text-xs font-medium text-slate-200">Comprar</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
-              {formatMoney(model.price)} à vista. Depois disso, nem aluguel nem parcela — só o
-              imóvel no patrimônio da empresa.
-            </p>
-            <div className="mt-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={state.cash < model.price}
-                title={state.cash < model.price ? 'Caixa insuficiente' : undefined}
-                onClick={() => dispatch({ type: 'BUY_PROPERTY', propertyId: model.propertyId })}
-              >
-                Comprar
-              </Button>
-            </div>
-          </div>
-        </div></details>
-      )}
-    </div>
-  );
-}
-
-export function PropertiesPanel({ onLocateUnit }: { onLocateUnit?: (id: string) => void } = {}) {
-  const { state } = useGame();
-  const [regiao, setRegiao] = useState<'todas' | string>('todas');
-
-  const capacidade = propertyCapacity(state) + (state.storageExpansion ?? 0);
-  const usado = storageUsed(state);
-  const vagas = machineSlots(state);
-  const aluguel = monthlyRent(state);
-  const dia = dayOf(state.hour);
-
-  const mercado = MARKET_PROPERTIES.filter(
-    (m) => regiao === 'todas' || m.region === regiao,
-  );
-
-  return (
-    <div className="station-paged">
-      <PageTitle
-        title="🏢 Imóveis"
-        subtitle="A unidade de operação e as filiais. O imóvel é o que dá espaço de depósito, vaga de máquina e o endereço de onde a carga sai — e cada região cobra por isso de um jeito."
-      />
-
-      <HorizontalPanels label="Imóveis" tabs={[
-        {label:'Resumo',content:<><PanelActions actions={[{tab:'Unidades',label:'Gerenciar plantas'},{tab:'Ofertas',label:'Comparar imóveis'}]}/>      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat
-          label="Unidades"
-          value={`${state.properties.length}`}
-          sub={state.properties.length === 1 ? 'só a matriz' : 'matriz e filiais'}
-        />
-        <Stat
-          label="Armazenagem"
-          value={`${formatInt(usado)} / ${formatInt(capacidade)}`}
-          sub={`${((usado / Math.max(1, capacidade)) * 100).toFixed(0)}% ocupado`}
-          tone={usado / Math.max(1, capacidade) > 0.9 ? 'bad' : 'good'}
-        />
-        <Stat
-          label="Vagas de máquina"
-          value={`${state.equipment.length} de ${vagas}`}
-          sub={state.equipment.length >= vagas ? 'sem vaga livre' : 'há vaga no chão'}
-          tone={state.equipment.length >= vagas ? 'warn' : 'good'}
-        />
-        <Stat
-          label="Aluguel mensal"
-          value={formatMoney(aluguel)}
-          sub={aluguel > 0 ? 'cobrado por dia no fechamento' : 'nenhuma unidade locada'}
-          tone={aluguel > 0 ? 'warn' : 'good'}
-        />
-      </div>
-
-</>},
-        {label:'Unidades',content:<>      <Card
-        className="mb-5"
-        title="Suas unidades"
-        hint="Cada unidade soma armazenagem e vagas de máquina. A logística da operação é a média delas, ponderada pelo tamanho."
-      >
-        {state.properties.length === 0 ? (
-          <Empty>Nenhuma unidade — a fábrica não tem onde operar.</Empty>
-        ) : (
-          <div className="space-y-3">
-            {state.properties.map((unit) => (
-              <UnitCard key={unit.id} unit={unit} onLocateUnit={onLocateUnit} />
-            ))}
-          </div>
-        )}
-
-        <div className="mt-3 border-t border-slate-700/40 pt-3">
-          <Row
-            label="Ampliações internas já feitas"
-            hint="mezanino e porta-paletes, na estação Estoque"
-            value={`${formatInt(state.storageExpansion ?? 0)} pontos`}
-          />
-        </div>
-      </Card>
-
-</>},
-        {label:'Ofertas',content:<>      <Card
-        title="Mercado imobiliário"
-        hint="Três formas de entrar em cada imóvel: alugar (mensalidade), financiar (entrada e parcela, com 90 dias de operação) ou comprar à vista."
-        action={
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant={regiao === 'todas' ? 'primary' : 'ghost'}
-              onClick={() => setRegiao('todas')}
-            >
-              Todas
-            </Button>
-            {REGIONS.map((r) => (
-              <Button
-                key={r.regionId}
-                size="sm"
-                variant={regiao === r.regionId ? 'primary' : 'ghost'}
-                onClick={() => setRegiao(r.regionId)}
-              >
-                {r.short}
-              </Button>
-            ))}
-          </div>
-        }
-      >
-        {dia < PROPERTY_CREDIT_DAY && (
-          <p className="mb-3 rounded-md bg-slate-900/60 px-3 py-2 text-xs text-slate-400">
-            O financiamento imobiliário abre com {PROPERTY_CREDIT_DAY} dias de operação — faltam{' '}
-            {PROPERTY_CREDIT_DAY - dia}. Até lá, alugar é o caminho de quem não tem o valor à vista.
-          </p>
-        )}
-
-        <div className="space-y-3">
-          {mercado.map((model) => (
-            <MarketCard key={model.propertyId} model={model} />
-          ))}
-        </div>
-      </Card>
-</>},
-        {label:'Regiões',content:<RegionMap/>}
-      ]}/>
-    </div>
-  );
+function useMemoUsage(s:import('../../game/types').GameState,lot:string){
+ return useMemo(()=>{
+ const parts:string[]=[]
+ const bins=materialSlots(s).filter(b=>(b.cell?.lot??home)===lot)
+ const pts=(n:number)=>n.toLocaleString('pt-BR',{maximumFractionDigits:1})
+ if(bins.length)parts.push('Materiais '+pts(bins.reduce((n,b)=>n+b.used,0))+' / '+pts(bins.reduce((n,b)=>n+b.capacity,0))+' pts')
+ const picks=shelves(s).map((c,i)=>({c,i})).filter(({c})=>c.lot===lot)
+ if(picks.length)parts.push('Kanban '+pts(picks.reduce((n,{i})=>n+volume(s.kanban?.bins[i]??{}),0))+' / '+90*picks.length+' pts')
+ const installed=inventory(s).filter(c=>c.lot===lot)
+ const here=(k:string,p:number[])=>installed.some(c=>c.k===k&&point(c).join()===p.join())
+ const racks=floorPlan(s).palletRacks.filter(r=>here('rack',r.point))
+ if(racks.length){
+ const pallets=expeditionPallets(s).filter(p=>racks.some(r=>r.id===p.rackId))
+ parts.push('Acabados '+pallets.reduce((v,p)=>v+p.qty,0)+' un.')
+ }
+ if(installed.some(c=>c.k==='bay'))parts.push('Máquinas '+s.equipment.filter((e,i)=>here('bay',equipmentPoint(s,i))).length+' / '+installed.filter(c=>c.k==='bay').length)
+ return parts
+ },[s,lot])
 }

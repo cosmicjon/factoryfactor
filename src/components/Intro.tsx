@@ -1,3 +1,4 @@
+import { TUTORIAL_STEPS } from '../game/tutorial';
 import { useState } from 'react';
 
 import { useGame } from '../game/context';
@@ -75,7 +76,7 @@ const SLIDES: Slide[] = [
       {
         icon: '🧭',
         label: 'Roteiro de abertura',
-        text: '10 passos guiados. Enquanto ele durar, nada é salvo — pode errar.',
+        text: `${TUTORIAL_STEPS.length} passos guiados. Enquanto ele durar, nada é salvo — pode errar.`,
       },
       {
         icon: '💾',

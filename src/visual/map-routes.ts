@@ -27,14 +27,14 @@ export function routes(s:GameState,frame:Frame,overview:boolean){
  const plan=floorPlan(s),cross=plan.productionNorth-.5;
  const d1=DOCKS[1].point;
  function unload(to:Point,name:string,t:number,d:number,partial=false){
-   const keys=receivingPath(to,false,partial);
+   const keys=receivingPath(to,false,partial,s);
    const segment=(a:number,b:number)=>keys.filter(k=>k.at>=a&&k.at<=b).map(k=>[k.x,k.z] as Point);
    add(1,segment(0,.24),name+' · busca',t,t+.24*d,true);
    add(1,[d1,...segment(.24,.75),to],name,t+.24*d,t+.75*d);
    add(1,segment(.75,1),name+' · retorno',t+.75*d,t+d,true);
  }
- function feed(from:Point,to:Point,name:string,t:number,d:number){
-   const path=supplyRoute(from,to);
+ function feed(from:Point,to:Point,name:string,t:number,d:number,route?:Point[]){
+   const path=route??supplyRoute(from,to);
    add(2,[from,...path,to],name,t,t+.73*d);
    add(2,[...path].reverse(),name+' · paleteira vazia',t+.73*d,t+.94*d,true);
  }
@@ -68,7 +68,7 @@ export function routes(s:GameState,frame:Frame,overview:boolean){
      if(f.kind==='recebimento'){
        add(0,[[-33.2,3],[-28.2,3]],'Manobra na doca 1',t,t+d*.09);
        unload(f.to,name,t,d,partial);
-     }else if(f.kind==='material')feed(f.from,f.to,name,t,d);
+     }else if(f.kind==='material')feed(f.from,f.to,name,t,d,f.waypoints);
      else if(f.kind==='producao'){
        if(fabrication)make(f.from,f.label,t-fabrication,fabrication);
        store(f.from,f.to,name,t,d,f.waypoints?.slice(2));

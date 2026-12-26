@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {createSession,DEFAULT_SETTINGS} from '../src/visual/session-model';
+import {reducer,type GameAction} from '../src/game/reducer';
+import {TUTORIAL_STEPS} from '../src/game/tutorial';
+let s=createSession('tutorial',DEFAULT_SETTINGS);
+const visited=new Set([0]);
+function act(a:GameAction){
+ const n=s.tutorialStep;
+ s=reducer(s,a);
+ if(n!==s.tutorialStep&&!s.tutorialCompleted)visited.add(s.tutorialStep);
+}
+function until(step:number){
+ for(let i=0;i<250&&s.tutorialStep<step-1&&!s.paused;i++)act({type:'TICK'});
+ if(s.tutorialStep!==step-1)console.log(s.events.slice(0,3),s.contracts.map(c=>[c.status,c.unitsPerDelivery,c.nextDueDay]),s.movement?.waiting);
+ assert.equal(s.tutorialStep,step-1);
+}
+assert.equal(TUTORIAL_STEPS.length,15);
+act({type:'TUTORIAL_ACK'});
+act({type:'INSPECT_EQUIPMENT',equipmentId:'eq-1'});
+act({type:'ORDER_STOCK',itemId:'embalagem',qty:1});
+until(3);
+act({type:'ORDER_STOCK',itemId:'aco-1020',qty:400});
+act({type:'SEARCH_CANDIDATES',channel:'recepcao'});
+const op=s.candidates.find(c=>c.role==='operador')!;
+act({type:'HIRE',candidateId:op.id});
+act({type:'TUTORIAL_ACK'});
+assert.equal(s.tutorialStep,4);
+until(6);
+assert.ok(s.guide?.received);
+act({type:'ASSIGN_OPERATOR',employeeId:s.employees[0].id,equipmentId:'eq-1'});
+act({type:'START_EQUIPMENT',equipmentId:'eq-1'});
+until(7);
+act({type:'TICK'});
+act({type:'GUIDE_MOVED',job:'material',hour:s.hour});
+until(8);
+until(9);
+assert.ok(s.totalProduced>0);
+act({type:'SET_PRICE',productId:'sup-100',price:43});
+for(const itemId of ['aco-1020','embalagem'])act({type:'SET_AUTO_REORDER',itemId,enabled:true});
+act({type:'REFRESH_CONTRACTS'});
+const offers=s.contracts.filter(c=>c.status==='aberto').sort((a,b)=>a.unitsPerDelivery-b.unitsPerDelivery);
+assert.ok(offers.length);
+act({type:'ACCEPT_CONTRACT',contractId:offers[0].id});
+until(12);
+const broken=structuredClone(s);
+broken.contracts.find(c=>c.id===s.guide?.contract)!.status='rompido';
+const retry=reducer(broken,{type:'TICK'});
+assert.equal(TUTORIAL_STEPS[retry.tutorialStep].id,'contrato');
+assert.ok(retry.paused&&!retry.guide?.contract);
+act({type:'GUIDE_FAST'});
+until(13);
+until(14);
+until(15);
+assert.ok(s.shipments.some(sh=>sh.id===s.guide?.shipment&&sh.status==='concluido'));
+
+act({type:'TUTORIAL_ACK'});
+until(15);
+act({type:'GUIDE_REVIEW'});
+act({type:'TUTORIAL_ACK'});
+assert.ok(s.tutorialCompleted&&s.persistenceEnabled);
+assert.equal(visited.size,15);
+console.log('PASS 15 tutorial steps, receipt, production, broken contract recovery, dispatch and finance');

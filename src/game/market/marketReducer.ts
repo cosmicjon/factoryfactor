@@ -1,3 +1,5 @@
+import {fits} from '../warehouse'
+import {stored} from '../kanban'
 import {counterStock,withdrawFinished} from '../finished-goods';
 // Ações de mercado aplicadas ao estado do jogo.
 //
@@ -102,6 +104,7 @@ export function canReserve(
       return `Você tem ${available.toFixed(0)} ${symbolUnit(symbol)} disponíveis.`;
     return null;
   }
+  if(!fits(state,symbol,qty))return symbol.startsWith('bem:')?'Porta-pallets sem espaço':'Almoxarifado sem espaço'
   const free = availableCash(state);
   if (free < price * qty)
     return `Caixa livre de ${free.toFixed(2)} não cobre ${(price * qty).toFixed(2)}.`;
@@ -112,7 +115,7 @@ export function canReserve(
 export function sellableQty(state: GameState, symbol: MarketSymbol): number {
   const { kind, id } = parseSymbol(symbol);
   if (kind === 'bem') return counterStock(state,id);
-  return state.stock.find((s) => s.itemId === id)?.qty ?? 0;
+  return Math.max(0,(state.stock.find((s) => s.itemId === id)?.qty ?? 0)-stored(state,id));
 }
 
 /** Devolve ao estoque o que sobrou de uma ordem de venda encerrada. */
@@ -263,6 +266,7 @@ export function applyMarketAction(state: GameState, action: MarketAction): boole
           quality,
         });
       } else {
+        if(!fits(state,symbol,qty))return false
         const commitment = price * qty;
         if (availableCash(state) < commitment) {
           pushEvent(

@@ -347,13 +347,18 @@ export const ITEM_MODELS: ItemModel[] = [
 
 export const ROLE_MODELS: RoleModel[] = [
   {
+    roleId: 'gestorRH', name:'Gestor de RH',tier:1,baseWage:32,hiringCost:2900,
+    description:'Atende a equipe no RH e analisa o clima e as vagas.',
+    effect:'Com delegação, contrata operadores e avalia reajustes de salários.',
+  },
+  {
     roleId: 'supervisor',
     name: 'Supervisor de Produção',
     tier: 1,
     baseWage: 34,
     hiringCost: 3200,
     description: 'Coordena o chão de fábrica e sustenta o moral da equipe.',
-    effect: '+8% de capacidade e +6 de moral para todos os operadores',
+    effect: 'Coordena até 6 pessoas, escalas, Kanban e implantação de iniciativas ambientais.',
   },
   {
     roleId: 'operador',

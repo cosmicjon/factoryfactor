@@ -1,3 +1,4 @@
+import {prepareAlertAudio} from './visual/alert-audio';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { AccountProvider } from './game/account';
@@ -117,6 +118,7 @@ export default function App() {
   const start = (mode: StartMode): boolean => {
     const initialState = createSession(mode, settings);
     if (!prepareSession(initialState)) return false;
+    if(initialState.tutorialCompleted)prepareAlertAudio();
     setSaved(initialState.persistenceEnabled ? initialState : null);
     setSnapshot(null);
     setSaveResult(initialState.persistenceEnabled ? 'saved' : 'tutorial');
@@ -126,6 +128,7 @@ export default function App() {
     return true;
   };
   const resume = () => {
+    prepareAlertAudio();
     if (!session) {
       if (!saved) return;
       setSession({ id: ++nextId.current, initialState: saved });

@@ -1,3 +1,4 @@
+import {outlook,book} from './closing'
 // Financiamento, avaliação da empresa e entrada de acionistas.
 //
 // Três coisas que só fazem sentido depois que a fábrica prova que existe:
@@ -196,7 +197,9 @@ export function valuation(state: GameState): Valuation {
   const fleetValue = state.vehicles.reduce((sum, v) => sum + 38000 * (v.condition / 100) * 0.7, 0);
   const materials = stockValue(state);
 
-  const assets = state.cash + materials + finishedValue + equipmentValue + fleetValue;
+  const receivable=book(state).cycles.salario.sales
+  const payable=outlook(state).totalCosts
+  const assets = state.cash + receivable + materials + finishedValue + equipmentValue + fleetValue;
   const debt = totalDebt(state);
 
   const month = dre(state, DAYS_PER_MONTH);
@@ -207,7 +210,7 @@ export function valuation(state: GameState): Valuation {
   const multiple = clamp(2.5 + state.reputation / 22 + state.sustainability / 45, 2.5, 9);
   const earningsValue = Math.max(0, annualEarnings) * multiple;
 
-  const value = Math.max(0, assets - debt + earningsValue);
+  const value = Math.max(0, assets - debt - payable + earningsValue);
 
   return {
     value,
@@ -220,6 +223,12 @@ export function valuation(state: GameState): Valuation {
         label: 'Caixa',
         amount: state.cash,
         hint: 'dinheiro disponível hoje',
+      },
+      {
+        label: 'Balcão a receber',amount:receivable,hint:'retiradas concluídas até o fechamento da folha'
+      },
+      {
+        label: 'Despesas a pagar',amount:-payable,hint:'custos registrados e ainda não pagos'
       },
       {
         label: 'Material no depósito',

@@ -1,3 +1,5 @@
+import {ClosingPanel,BalanceSummary} from './ClosingPanel'
+import {cashGroups} from '../../game/closing'
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useState } from 'react';
 
@@ -36,6 +38,7 @@ import { Badge, Bar, Button, Card, Empty, PageTitle, Row, Slider, Stat } from '.
 const PERIODS = [
   { days: 1, label: 'Hoje' },
   { days: 7, label: '7 dias' },
+  { days:15,label:'15 dias' },
   { days: DAYS_PER_MONTH, label: 'Mês' },
 ];
 
@@ -144,7 +147,7 @@ function LoanRow({ loan }: { loan: Loan }) {
         <span>Saldo devedor {formatMoney(loan.outstanding)}</span>
         <span>Parcela {formatMoney(loan.installment)}</span>
         <span>
-          Próxima {shortDate(loan.nextPaymentDay)} (d{loan.nextPaymentDay})
+          Próxima {shortDate(loan.nextPaymentDay)}
         </span>
         <span>
           Juro {formatMoney(interest)} · amort. {formatMoney(principal)}
@@ -293,7 +296,7 @@ function CreditCard() {
               <Stat
                 label="Taxa de abertura"
                 value={formatMoney(principal * lender.openingFee)}
-                sub="cobrada na liberação"
+                sub="no fechamento de taxas"
               />
             </div>
 
@@ -494,11 +497,7 @@ export function FinanceStation() {
   // Lançamentos de resultado (material aplicado nas peças) não mexem no caixa
   // e por isso ficam fora do extrato — eles aparecem no resultado do período.
   const cashEntries = state.ledger.filter((e) => (e.flow ?? 'ambos') !== 'resultado');
-  const entries = [...cashEntries]
-    .reverse()
-    .filter((e) => filter === 'todas' || e.category === filter)
-    .slice(0, 40);
-
+  const entries=cashGroups(cashEntries,filter)
   const categories = [...new Set(cashEntries.map((e) => e.category))];
 
   return (
@@ -506,7 +505,7 @@ export function FinanceStation() {
         title="📊 Finanças"
         subtitle="Duas contas diferentes: o extrato mostra o dinheiro entrando e saindo do caixa; o resultado mostra se a operação se paga."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Extrato", "label": "Consultar extrato"}, {"tab": "Resultado", "label": "Ver lucro e gastos"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><BalanceSummary/><PanelActions actions={[{tab:"Fechamentos",label:"Ajustar ciclos"},{"tab": "Extrato", "label": "Consultar extrato"}, {"tab": "Resultado", "label": "Ver lucro e gastos"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Stat
           label="Caixa"
           value={formatMoney(state.cash)}
@@ -555,6 +554,7 @@ export function FinanceStation() {
           tone={divida === 0 ? 'good' : debtPressure(state) > 0.35 ? 'bad' : 'warn'}
         />
       </div></>},
+{label:"Fechamentos",content:<ClosingPanel/>},
 {label:"Resultado",content:<><Card
         className="mb-5"
         title="Resultado do período"
@@ -576,7 +576,7 @@ export function FinanceStation() {
       >
         <DreTable days={days} />
       </Card></>},
-{label:"A receber",content:<>{state.receivables.length > 0 && (
+{label:"A receber",content:<><BalanceSummary sales/>{state.receivables.length > 0 && (
         <Card
           className="mb-5"
           title="Vendas entregues que ainda não viraram dinheiro"
@@ -593,7 +593,7 @@ export function FinanceStation() {
               />
             ))}
         </Card>
-      )}{state.receivables.length === 0 && <p>Nenhum valor a receber.</p>}</>},
+      )}{state.receivables.length === 0 && <p>Nenhuma consignação em aberto.</p>}</>},
 {label:"Financiamentos",content:<>{state.loans.length > 0 && (
         <Card
           className="mb-5"
@@ -672,7 +672,7 @@ export function FinanceStation() {
       </Card></>},
 {label:"Extrato",content:<><Card
         title="Extrato do caixa"
-        hint="Todo dinheiro que entrou e saiu, do mais recente para o mais antigo."
+        hint="Por data de pagamento e categoria. Abra cada grupo para ver os detalhes."
         action={
           <select
             className="rounded-md border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-100"
@@ -691,45 +691,14 @@ export function FinanceStation() {
         {entries.length === 0 ? (
           <Empty>Nenhuma movimentação deste tipo.</Empty>
         ) : (
-          <div className="max-h-96 overflow-y-auto pr-1">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-slate-800 text-left text-[11px] uppercase tracking-wide text-slate-400">
-                <tr>
-                  <th className="py-1.5 pr-2 font-medium">Quando</th>
-                  <th className="py-1.5 pr-2 font-medium">Tipo</th>
-                  <th className="py-1.5 pr-2 font-medium">O que foi</th>
-                  <th className="py-1.5 text-right font-medium">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry) => (
-                  <tr key={entry.id} className="border-b border-slate-700/40 last:border-0">
-                    <td className="py-1.5 pr-2 font-mono text-xs text-slate-500">
-                      {shortDate(entry.day)} {String(entry.hour).padStart(2, '0')}h
-                    </td>
-                    <td className="py-1.5 pr-2 text-xs text-slate-400">
-                      {categoryLabel(entry.category)}
-                    </td>
-                    <td className="py-1.5 pr-2 text-slate-300">{entry.description}</td>
-                    <td
-                      className={`py-1.5 text-right tabular-nums ${
-                        entry.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {entry.amount >= 0 ? '' : '('}
-                      {formatMoney(Math.abs(entry.amount))}
-                      {entry.amount >= 0 ? '' : ')'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="settlement">
+          {entries.map((row,i)=><details key={row.day+row.category+i}>
+            <summary><span className="statement"><span>{shortDate(row.day)} · {categoryLabel(row.category)}</span>
+              <b className={row.amount<0?'paid':'received'}>{formatMoney(row.amount)}</b></span></summary>
+            {row.items.map(e=><p key={e.id}>{String(e.hour).padStart(2,'0')}h · {e.description} · {formatMoney(e.amount)}</p>)}
+          </details>)}
           </div>
         )}
-        <p className="mt-2 text-xs text-slate-500">
-          Hoje é {date.dayOfMonth} de {date.monthName}, ano {date.year} (dia {today} de operação) ·{' '}
-          {state.ledger.length} movimentações guardadas
-        </p>
       </Card></>}]}/></div>
   );
 }

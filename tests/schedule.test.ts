@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { createInitialState } from '../src/game/initialState';
+import { reducer } from '../src/game/reducer';
+import { tick } from '../src/game/engine';
+import { onDuty } from '../src/game/movement';
+import { dailyPayroll } from '../src/game/selectors';
+import { employeePlace } from '../src/visual/model';
+import { worker } from './crew';
+
+let s=createInitialState();
+s.tutorialCompleted=true;
+s.employees=[{...worker('operador'),station:'eq-1'},worker('gestorRH')];
+s.equipment[0].operators=['operador'];
+s.equipment[0].status='operando';
+s.hour=11;
+assert.equal(dailyPayroll(s),216);
+s=reducer(s,{type:'SET_BREAK',employeeId:'operador',hours:2});
+assert.equal(dailyPayroll(s),204);
+s=tick(s);
+assert.equal(employeePlace(s,0).task,'Intervalo no RH');
+assert.equal(onDuty(s,s.employees[1]),false);
+s=tick(s);
+assert.equal(onDuty(s,s.employees[0]),false);
+assert.equal(onDuty(s,s.employees[1]),true);
+assert.equal(s.equipment[0].hoursRun,0);
+s=tick(s);
+assert.equal(s.equipment[0].hoursRun,1);
+const toggle={type:'TOGGLE_DAY_OFF' as const,employeeId:'operador',weekday:0};
+s=reducer(s,toggle);
+s=reducer(s,{...toggle,weekday:6});
+s=JSON.parse(JSON.stringify(s));
+for(const day of [0,6,7]){
+  s.hour=day*24+9;
+  assert.equal(dailyPayroll(s),108);
+  assert.equal(employeePlace(s,0).working,false);
+  assert.equal(onDuty(s,s.employees[0]),false);
+  assert.equal(onDuty(s,s.employees[1]),true);
+  s=tick(s);
+  assert.equal(s.equipment[0].hoursRun,1);
+}
+s=reducer(s,toggle);
+assert.deepEqual(s.employees[0].daysOff,[6]);
+assert.equal(tick(s).equipment[0].hoursRun,2);

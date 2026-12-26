@@ -29,10 +29,15 @@ export function GameProvider({ children, initialState, suspended = false }: { ch
   const [clock] = useState(() => new HourClock());
   useEffect(() => {
     if (state.paused || suspended) return;
-    const delay = clock.begin(state.hour, state.speed, !!state.skipUntilHour);
+    const delay = clock.begin(state.hour, state.speed, !!state.skipUntilHour || !!state.guide?.fast);
     const id = window.setTimeout(() => dispatch({ type: 'TICK' }), delay);
-    return () => { window.clearTimeout(id); clock.hold(); };
-  }, [clock, state.hour, state.paused, state.speed, state.skipUntilHour, suspended]);
+    const left=1-clock.progress(state.hour)
+    const cutoff=state.hour%24===18 ? window.setTimeout(
+      ()=>dispatch({type:'PICKUP_CLOSE',hour:state.hour}),
+      Math.ceil(delay*Math.max(0,left-.5)/Math.max(.00001,left))
+    ):undefined
+    return () => { window.clearTimeout(id); window.clearTimeout(cutoff); clock.hold(); };
+  }, [clock, state.hour, state.paused, state.speed, state.skipUntilHour, state.guide?.fast, suspended]);
 
   // Salvamento automático a cada virada de dia, apenas depois do tutorial.
   const lastSavedDay = useRef<number | null>(null);

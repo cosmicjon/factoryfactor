@@ -1,3 +1,4 @@
+import {effective} from './attributes'
 // Piloto automático por área.
 //
 // Nada aqui roda sozinho de graça: cada área só pode ser delegada quando existe
@@ -46,7 +47,7 @@ export const DELEGATION_AREAS: DelegationArea[] = [
   {
     id: 'rh',
     name: 'Contratação e salários',
-    role: 'supervisor',
+    role: 'gestorRH',
     what:
       'Contrata operador quando há máquina sem gente e corrige salário quando a satisfação da equipe desaba.',
     limit:
@@ -55,6 +56,12 @@ export const DELEGATION_AREAS: DelegationArea[] = [
       'Experiência alta escolhe o melhor candidato pelo que ele entrega por real; experiência baixa contrata o primeiro que aparece.',
   },
   {
+    id:'marketing',name:'Marketing',role:'vendedor',what:'Ajusta a divulgação de campanhas ativas ou da verba mensal aprovada.',limit:'Não compra campanhas nem aumenta a verba.',skillEffect:'Melhor execução amplia a procura local no dia.',
+  },{
+    id:'sustentabilidade',name:'Sustentabilidade',role:'supervisor',what:'Acompanha a implantação de uma iniciativa ativa por dia.',limit:'Não aprova novos investimentos.',skillEffect:'A experiência acelera a implantação e melhora o relatório.',
+  },{
+    id:'pesquisa',name:'Pesquisa e desenvolvimento',role:'pesquisador',what:'Executa ensaios adicionais no laboratório para o projeto selecionado.',limit:'Requer laboratório e projeto em andamento.',skillEffect:'Ensaios mais precisos geram mais pontos de pesquisa.',
+  },{
     id: 'comercial',
     name: 'Mesa de contratos',
     role: 'vendedor',
@@ -76,9 +83,9 @@ export const delegationArea = (id: DelegationAreaId): DelegationArea =>
  */
 export function delegateFor(state: GameState, id: DelegationAreaId): Employee | null {
   const role = delegationArea(id).role;
-  const people = state.employees.filter((e) => e.role === role);
+  const people = state.employees.filter((e) => e.role === role&&!e.life?.pause);
   if (people.length === 0) return null;
-  return people.reduce((best, e) => (e.skill > best.skill ? e : best), people[0]);
+  return people.reduce((best, e) => (effective(e) > effective(best) ? e : best), people[0]);
 }
 
 export const canDelegate = (state: GameState, id: DelegationAreaId): boolean =>

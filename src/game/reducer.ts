@@ -1,4 +1,9 @@
-import {checkSupply} from './engine';
+import {storageProblem} from './warehouse'
+import {configure,reconcile,type Mode} from './kanban'
+import {ensure,profile,remember} from './attributes'
+import {departure} from './people'
+import {changePeriod,type Group,type Period} from './closing'
+import {checkSupply,closePickups,provision} from './engine';
 // Todas as decisões do jogador passam por aqui. Cada handler valida caixa,
 // pré-requisitos e capacidade antes de alterar o estado; ações inválidas
 // devolvem o estado com um evento explicando o motivo.
@@ -35,15 +40,16 @@ import {
   tick,
 } from './engine';
 import { generateProposals } from './contracts';
-import { storageExpansionQuote, type RackExpansion } from './storage-expansion';
+import { type RackExpansion } from './storage-expansion';
 import { blueprint, missingForBlueprint } from './blueprints';
 import { channelCooldown, recruitmentChannel, searchCandidates } from './candidates';
 import { canDelegate, delegationArea } from './delegation';
-import { machineSlots } from './properties';
+import {quote,problem,connected,plot,type Cell,inventory,home} from "./modular";
+import { machineSlots, plannedState } from './properties';
 import { createInitialState } from './initialState';
 import { uid } from './rng';
-import { clamp, dayOf, equipmentReport, formatMoney, isUnlocked, storageCapacity } from './selectors';
-import { TUTORIAL_STEPS } from './tutorial';
+import { clamp, dayOf, equipmentReport, formatMoney, isUnlocked, storageUsed, storageCapacity } from './selectors';
+import { watching, watchedJobs, TUTORIAL_STEPS } from './tutorial';
 import { availableCash } from './selectors';
 import { BANKRUPTCY_FLOOR } from './engine';
 import { applyMarketAction, type MarketAction } from './market/marketReducer';
@@ -59,6 +65,8 @@ import type {
 import { applyWorkforce, type WorkforceAction } from './workforce';
 export type GameAction = WorkforceAction
   | { type: 'TICK' }
+  | {type:'SET_PERIOD';group:Group;period:Period}
+  | { type:'PICKUP_CLOSE';hour:number }
   | { type: 'SET_CASH_RESERVE'; value: number }
   | { type: 'SKIP_TO_MORNING' }
   | { type:'SET_FORKLIFT'; kind:'gas'|'electric'; enabled:boolean }
@@ -67,13 +75,22 @@ export type GameAction = WorkforceAction
   | { type: 'TOGGLE_PAUSE' }
   | { type: 'SET_SPEED'; speed: 1 | 2 | 4 }
   | { type: 'TUTORIAL_ACK' }
+  | { type: 'GUIDE_FAST' }
+  | { type: 'GUIDE_REVIEW' }
+  | { type: 'GUIDE_MOVED'; hour:number; job:string }
   | { type: 'INTRO_ACK' }
   | { type: 'INSPECT_EQUIPMENT'; equipmentId: string }
   | { type: 'ORDER_STOCK'; itemId: string; qty: number }
   | { type: 'SET_REORDER_POINT'; itemId: string; value: number }
   | { type: 'SET_AUTO_REORDER'; itemId: string; enabled: boolean; qty?: number }
+  | { type: 'MOVE_BAY'; index:number; dest:number }
+  | { type: 'BUILD_PLAN'; cells:Cell[] }
   | { type: 'EXPAND_STORAGE'; racks?: RackExpansion }
-  | { type: 'SEARCH_CANDIDATES'; channel: RecruitmentChannel }
+  | { type: 'SEARCH_CANDIDATES'; channel: RecruitmentChannel; role?:import('./types').RoleId }
+  | {type:'SET_KANBAN';mode:Mode;quantity:number;min:number;max:number}
+  | {type:'SPEECH_MODE';mode:'auto'|'off'|'icons'}
+  | {type:'ASSESS';id:string}
+  | {type:'TRAIN';id:string}
   | { type: 'HIRE'; candidateId: string }
   | { type: 'FIRE'; employeeId: string }
   | { type: 'ASSIGN_OPERATOR'; employeeId: string; equipmentId: string | null }
@@ -153,10 +170,113 @@ function advanceTutorial(state: GameState, actionType: string): void {
   }
 }
 
+// Each movement belongs to the order being taught. Partial jobs never qualify.
+function finishGuideJob(s:GameState,job:string) {
+  const guide=s.guide;
+  if(!guide || s.tutorialCompleted || !watchedJobs.includes(job))return;
+  const key=job==='recebimento'?guide.steel:job==='material'||job==='producao'?'sup-100':guide.contract;
+  if(!key||!s.movement?.done.some(t=>t.job===job&&t.key===key))return;
+  if(job==='recebimento')guide.received=true;
+  if(TUTORIAL_STEPS[s.tutorialStep]?.id!==job)return;
+  if(job==='entrega'){
+    const shipment=s.shipments.find(sh=>sh.contractId===key&&sh.kind==='entrega'&&sh.departedAtHour===s.hour);
+    if(!shipment)return;
+    guide.shipment=shipment.id;
+  }
+  advanceTutorial(s,job);
+  if(job==='recebimento'&&s.equipment[0]?.status==='operando')advanceTutorial(s,'START_EQUIPMENT');
+  if(!watching(TUTORIAL_STEPS[s.tutorialStep]?.id)){
+    s.paused=true;delete s.skipUntilHour;guide.fast=false;
+  }
+}
+
+function guideAction(s:GameState,a:GameAction){
+  const id=TUTORIAL_STEPS[s.tutorialStep]?.id;
+  if(a.type==='ORDER_STOCK'&&id==='compra'){
+    if(a.itemId!=='aco-1020')return;
+    s.guide={steel:s.shipments[s.shipments.length-1].id};
+  }
+  if(a.type==='INSPECT_EQUIPMENT'&&a.equipmentId!==s.equipment[0]?.id)return;
+  if(a.type==='HIRE'&&id==='equipe'){
+    if(!s.employees.some(e=>e.role==='operador'))return;
+    advanceTutorial(s,'HIRE');
+    if(s.guide?.received)advanceTutorial(s,'recebimento');
+    else s.paused=false;
+    return;
+  }
+  if(a.type==='START_EQUIPMENT'&&a.equipmentId!==s.equipment[0]?.id)return;
+  if(a.type==='SET_PRICE'&&a.productId!=='sup-100')return;
+  if(a.type==='ACCEPT_CONTRACT'&&id==='contrato'){
+    if(!s.contracts.some(c=>c.id===a.contractId&&c.productId==='sup-100'&&c.status==='ativo'))return;
+    (s.guide??={}).contract=a.contractId;
+    s.paused=false;
+  }
+  const stocked=['aco-1020','embalagem'].every(id=>s.stock.some(l=>l.itemId===id&&l.autoReorder));
+  if(a.type==='SET_AUTO_REORDER'&&!stocked)return;
+  if(id==='resultado'&&!s.guide?.reviewed)return;
+  advanceTutorial(s,a.type);
+  if(id==='preco'&&stocked)advanceTutorial(s,'SET_AUTO_REORDER');
+  if(s.tutorialCompleted)delete s.guide;
+}
+
+function guideTick(state:GameState){
+  if(state.tutorialCompleted||!state.guide)return tick(state);
+  // Fallback when the renderer is suspended. The previous hour has finished replaying.
+  const previous=structuredClone(state);
+  for(const job of watchedJobs)finishGuideJob(previous,job);
+  if(previous.paused)return previous;
+  const next=tick(previous);
+  const guide=next.guide!;
+  if(guide.contract&&!guide.shipment&&next.contracts.some(c=>c.id===guide.contract&&c.status==='rompido')){
+    delete guide.contract;
+    next.tutorialStep=TUTORIAL_STEPS.findIndex(step=>step.id==='contrato');
+    next.paused=true;
+    delete next.skipUntilHour;
+    pushEvent(next,'Contrato encerrado por atraso. Confira o estoque e escolha outra proposta.','tutorial');
+  }
+  if(TUTORIAL_STEPS[next.tutorialStep]?.id==='cliente'&&
+    next.shipments.some(sh=>sh.id===guide.shipment&&sh.status==='concluido')){
+    advanceTutorial(next,'RECEIPT');
+    next.paused=true;delete next.skipUntilHour;
+  }
+  if(next.paused||next.movement?.done.some(t=>t.job===TUTORIAL_STEPS[next.tutorialStep]?.id))guide.fast=false;
+  return next;
+}
+
 // -------------------------------------------------------------- Handlers
 
 function apply(state: GameState, action: GameAction): boolean {
+  if(action.type==='RENT_PROPERTY'||action.type==='BUY_PROPERTY'||action.type==='FINANCE_PROPERTY'){
+    if(!plot(action.propertyId)||!connected([...state.properties.map(p=>p.propertyId),action.propertyId]))return false
+  }
+  if(action.type==='RELEASE_PROPERTY'){
+    const lot=state.properties.find(p=>p.id===action.unitId)?.propertyId
+    if(state.modules?.some(c=>c.lot===lot)||!connected(state.properties.filter(p=>p.id!==action.unitId).map(p=>p.propertyId)))return false
+  }
   switch (action.type) {
+    case 'MOVE_BAY':{
+      const {index,dest}=action
+      const order=Array.from({length:machineSlots(state)},(_,i)=>state.slotOrder?.[i]??i)
+      const j=order.indexOf(dest)
+      if(!state.equipment[index]||j<0||index===j||!afford(state,250,'realocar'))return false
+      ;[order[index],order[j]]=[order[j],order[index]]
+      state.slotOrder=order
+      post(state,'investimento','Realocação de máquinas',-250)
+      return true
+    }
+    case 'BUILD_PLAN':{
+      if(state.modules?.some(c=>c.lot==='heranca-interior')&&!action.cells.some(c=>c.lot==='heranca-interior'))return false
+      if(problem(state,action.cells))return false
+      const next=plannedState(state,action.cells)
+      const cost=quote(state,action.cells)
+      if(machineSlots(next)<state.equipment.length||storageProblem(state,next)||!afford(state,cost,'construir'))return false
+      state.slotOrder=next.slotOrder
+      state.modules=action.cells.map(c=>({...c}))
+      reconcile(state)
+      if(cost)post(state,'investimento','Obra modular',-cost)
+      pushEvent(state,'Planta atualizada · '+formatMoney(cost),'sucesso')
+      return true
+    }
     case 'SET_CASH_RESERVE':
       if (!Number.isFinite(action.value) || action.value < 0) return false;
       state.autoReorderCashFloor = Math.round(action.value); return true;
@@ -164,17 +284,22 @@ function apply(state: GameState, action: GameAction): boolean {
       state.forklifts={...(state.forklifts??{gas:true,electric:true}),[action.kind]:action.enabled};
       return true;
     case 'SET_MOVEMENT_LEAD': state.movementLeads={...state.movementLeads,[action.job]:action.employeeId};return true;
+    case 'SET_PERIOD':return changePeriod(state,action.group,action.period)
     case 'SET_AUTO_PAUSE': state.autoPauseImportant=action.enabled; return true;
     case 'SKIP_TO_MORNING': {
       const h=state.hour%24;
       if(h>=8&&h<18)return false;
       state.skipUntilHour=state.hour+(h<8?8-h:32-h);state.paused=false;return true;
     }
+    case 'TOGGLE_DAY_OFF': case 'SET_BREAK':
+      applyWorkforce(state,action);
+      return true;
     case 'CREATE_MANUFACTURING_ORDER': case 'CANCEL_MANUFACTURING_ORDER': case 'SET_MANUFACTURING_MODE': case 'DECIDE_OVERTIME': case 'CHANGE_ROLE': case 'PROMOTE_EMPLOYEE':
       pushEvent(state,applyWorkforce(state,action),'info');return true;
     case 'TOGGLE_PAUSE':
       delete state.skipUntilHour;
       state.paused = !state.paused;
+      if(state.guide)state.guide.fast=false;
       return true;
 
     case 'SET_SPEED':
@@ -248,8 +373,8 @@ function apply(state: GameState, action: GameAction): boolean {
         pushEvent(
           state,
           `Não há vaga no chão de fábrica: as unidades ocupadas comportam ${vagas} máquina(s) e ` +
-            `você já tem ${state.equipment.length}. Alugue, financie ou compre outro imóvel no ` +
-            'painel Imóveis.',
+            `você já tem ${state.equipment.length}. Instale outra vaga de produção no ` +
+            'painel Construção.',
           'erro',
         );
         return false;
@@ -371,21 +496,11 @@ function apply(state: GameState, action: GameAction): boolean {
     }
 
     case 'EXPAND_STORAGE': {
-      // Obra interna: mezanino e porta-paletes dentro do que já existe. Fica
-      // mais cara conforme o depósito cresce, e não cria vaga de máquina —
-      // para isso é preciso outro imóvel.
-      const racks=action.racks??2;
-      if(racks!==1&&racks!==2)return false;
-      const {cost,baseCapacity}=storageExpansionQuote(state,racks);
-      if (!afford(state, cost, 'expandir o almoxarifado')) return false;
-      post(state, 'investimento', `Expansão interna do almoxarifado · ${racks} ${racks===1?'rack':'racks'} porta-pallets`, -cost);
-      state.storageExpansion = (state.storageExpansion??0)+baseCapacity;
-      pushEvent(
-        state,
-        `${racks===1?'Instalado 1 rack':'Instalados 2 racks'} porta-pallets. Depósito ampliado: agora cabem ${storageCapacity(state).toFixed(0)} pontos de espaço.`,
-        'sucesso',
-      );
-      return true;
+      const count=action.racks??2
+      const cells=inventory(state)
+      const slots=[5,0,1,2,3,4,6,7,8].filter(i=>!cells.some(c=>c.lot===home&&c.i===i))
+      if((count!==1&&count!==2)||slots.length<count)return false
+      return apply(state,{type:'BUILD_PLAN',cells:[...cells,...slots.slice(0,count).map(i=>({lot:home,i,r:0,k:'rack' as const}))]})
     }
 
     // ------------------------------------------------------ Imóveis
@@ -419,14 +534,14 @@ function apply(state: GameState, action: GameAction): boolean {
         return false;
       }
       if (model.cost > 0) {
-        post(state, 'recrutamento', `Recrutamento — ${model.name}`, -model.cost);
+        provision(state, 'recrutamento', `Recrutamento — ${model.name}`, -model.cost);
       }
 
-      const found = searchCandidates(state, action.channel);
+      const found = searchCandidates(state, action.channel,action.role?[action.role]:undefined);
       state.candidates = found;
       state.recruitment = {
         lastChannel: action.channel,
-        lastSearchDay: { ...state.recruitment.lastSearchDay, [action.channel]: day },
+        lastSearchDay: { ...state.recruitment?.lastSearchDay, [action.channel]: day },
       };
 
       pushEvent(
@@ -441,6 +556,21 @@ function apply(state: GameState, action: GameAction): boolean {
       return true;
     }
 
+    case 'SET_KANBAN': return configure(state,action.mode,action.quantity,action.min,action.max);
+    case 'SPEECH_MODE':(state.people??={}).mode=action.mode;return true;
+    case 'ASSESS':{
+      if(!state.candidates.some(c=>c.id===action.id))return false;
+      const known=(state.people??={}).assessed??={}
+      known[action.id]=Math.min(2,(known[action.id]??0)+1)
+      return true
+    }
+    case 'TRAIN':{
+      const e=state.employees.find(e=>e.id===action.id)
+      if(!e||e.life?.training||e.skill>=profile(e.name).potential||state.cash<200)return false
+      provision(state,'recrutamento','Treinamento de '+e.name,-200)
+      ensure(e).training=8;remember(e,state.hour,'Treinamento iniciado')
+      return true
+    }
     case 'HIRE':
       return hireCandidate(state, action.candidateId);
 
@@ -449,7 +579,8 @@ function apply(state: GameState, action: GameAction): boolean {
       if (!employee) return false;
       // Rescisão: 40% de 30 dias de trabalho, na jornada real do turno.
       const severance = employee.wage * SHIFT_HOURS * 30 * 0.4;
-      post(state, 'salario', `Rescisão — ${employee.name}`, -severance);
+      provision(state, 'salario', `Rescisão — ${employee.name}`, -severance);
+      departure(state,employee);
       state.employees = state.employees.filter((e) => e.id !== employee.id);
       // Quem foi desligado não volta ao funil — o id da pessoa na base já entrou
       // em `hiredCandidateIds` na contratação e continua lá.
@@ -468,6 +599,7 @@ function apply(state: GameState, action: GameAction): boolean {
       const employee = state.employees.find((e) => e.id === action.employeeId);
       if (!employee) return false;
       const base = roleModel(employee.role).baseWage;
+      if(action.wage>employee.wage)remember(employee,state.hour,"Recebi um aumento!");
       employee.wage = clamp(action.wage, base * 0.6, base * 3);
       return true;
     }
@@ -476,7 +608,9 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'SET_PRICE': {
       const product = state.products.find((p) => p.id === action.productId);
       if (!product) return false;
-      product.price = Math.max(1, Math.round(action.price * 100) / 100);
+      const cents = Math.round(action.price * 100);
+      if (!Number.isSafeInteger(cents) || action.price < 1) return false;
+      product.price = cents / 100;
       pushEvent(state, `${product.sku} precificado a ${product.price.toFixed(2)}.`, 'info');
       return true;
     }
@@ -555,7 +689,7 @@ function apply(state: GameState, action: GameAction): boolean {
       if (!vehicle) return false;
       const cost = 900 + (100 - vehicle.condition) * 26;
       if (!afford(state, cost, `revisar ${vehicle.name}`)) return false;
-      post(state, 'manutencao', `Revisão — ${vehicle.name}`, -cost);
+      provision(state, 'manutencao', `Revisão — ${vehicle.name}`, -cost);
       vehicle.condition = 100;
       pushEvent(state, `${vehicle.name} revisado. Conservação em 100%.`, 'sucesso');
       return true;
@@ -680,7 +814,7 @@ function apply(state: GameState, action: GameAction): boolean {
         return false;
       }
       if (!afford(state, model.cost, `veicular ${model.name}`)) return false;
-      post(state, 'marketing', `Campanha — ${model.name}`, -model.cost);
+      provision(state, 'marketing', `Campanha — ${model.name}`, -model.cost);
       state.activeCampaigns.push({ campaignId: model.campaignId, daysRemaining: model.durationDays });
       pushEvent(state, `"${model.name}" no ar por ${model.durationDays} dias.`, 'sucesso');
       return true;
@@ -748,7 +882,24 @@ function apply(state: GameState, action: GameAction): boolean {
 export function reducer(state: GameState, action: GameAction): GameState {
   if (state.cash < BANKRUPTCY_FLOOR && action.type!=='RESET_GAME' && action.type!=='LOAD_STATE')
     return state.paused ? state : {...state,paused:true,skipUntilHour:undefined};
-  if (action.type === 'TICK') return state.paused ? state : tick(state);
+  if(action.type==='PICKUP_CLOSE'){
+    if(state.hour!==action.hour||state.hour%24!==18||state.paused)return state
+    const next=structuredClone(state)
+    closePickups(next,next.hour*60+30)
+    return next
+  }
+  if (action.type === 'TICK') return state.paused ? state : guideTick(state);
+  if(action.type==='GUIDE_MOVED'||action.type==='GUIDE_FAST'||action.type==='GUIDE_REVIEW'){
+    if(state.tutorialCompleted||!state.guide)return state;
+    const copy=structuredClone(state);
+    const id=TUTORIAL_STEPS[state.tutorialStep]?.id;
+    if(action.type==='GUIDE_MOVED'&&state.hour===action.hour)finishGuideJob(copy,action.job);
+    if(action.type==='GUIDE_REVIEW'&&id==='resultado')copy.guide!.reviewed=true;
+    if(action.type==='GUIDE_FAST'&&watching(id)){
+      copy.guide!.fast=!state.guide.fast;copy.paused=false;delete copy.skipUntilHour;
+    }
+    return copy;
+  }
   if (action.type === 'RESET_GAME') return createInitialState();
   if (action.type === 'LOAD_STATE') return action.state.cash<BANKRUPTCY_FLOOR ? {...action.state,paused:true,skipUntilHour:undefined} : action.state;
 
@@ -762,7 +913,7 @@ export function reducer(state: GameState, action: GameAction): GameState {
 
   const ok = apply(draft, action);
   if (ok) checkSupply(draft);
-  if (ok && !draft.tutorialCompleted) advanceTutorial(draft, action.type);
+  if (ok && !draft.tutorialCompleted) guideAction(draft, action);
   // Mesmo em falha o draft volta: `apply` registrou o evento explicando o motivo.
   return draft;
 }

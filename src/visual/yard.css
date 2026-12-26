@@ -1,0 +1,47 @@
+.yard-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(285px,2.6fr);background:#122c37;color:#f5fafc;border-block:1px solid #38505a;flex:none}
+.yard-strip button{min-width:0;border:0;border-right:1px solid #38505a;background:transparent;padding:6px 12px;text-align:left;cursor:pointer;color:inherit;font:500 12px/1.4 system-ui}
+.yard-strip button:hover,.yard-strip button:focus-visible{background:#234553}
+.yard-bay span{display:block;font-size:11px;color:#bed2da}
+.yard-bay strong{color:#ffcd78}
+.yard-bay strong[data-free=true],.yard-cash b[data-income=true]{color:#78e7c1}
+.yard-cash>span{display:flex;gap:9px;align-items:center}
+.yard-cash time{color:#b3cbd5;font-size:10px}
+.yard-cash span span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.yard-cash b{font-variant-numeric:tabular-nums;color:#ffa893}
+@media(max-width:770px){
+ .yard-strip{grid-template-columns:repeat(3,1fr)}
+ .yard-strip button{padding:3px 6px;font-size:11px}
+ .yard-cash{grid-column:1/-1;border-top:1px solid #38505a!important}
+ .yard-cash>span+span{display:none}
+}
+@media(max-height:550px){.yard-strip button{padding-block:1px}.has-panel .yard-strip{display:none}}
+.pickup-flow{border-bottom:1px solid #ccdadd;padding-bottom:14px;margin-bottom:16px}
+.pickup-order{display:grid;grid-template-columns:1fr auto;gap:3px 6px;border-left:3px solid #179987;background:#eaf4f2;color:#193e45;margin:5px 0;padding:7px 10px;font-size:12px}
+.pickup-order small{grid-column:1/-1;font-size:11px}
+.pickup-flow p{font-size:13px;line-height:1.5}
+.factory-header .agenda-date{border:0;background:transparent;color:white;cursor:pointer;padding:0;text-align:right}
+.factory-header .agenda-date small{display:block!important;white-space:nowrap}
+.factory-app .metric-strip{min-height:62px;grid-template-columns:1.25fr 1fr 1.22fr .95fr}
+.factory-app .metric-strip>button{padding:9px 15px;gap:9px;min-width:0}
+.factory-app .metric-strip strong{font-size:clamp(14px,1.55vw,21px)}
+.factory-app .metric-strip small{font-size:11px;letter-spacing:.045em;margin-bottom:3px}
+.factory-app .closing-metric strong{color:#137359}
+.factory-app .closing-metric strong.negative{color:#a33f30}
+.factory-app .plant-controls{flex-wrap:wrap}
+@media(max-width:870px){
+ .factory-app .metric-strip .metric-icon{display:none}
+ .factory-app .metric-strip>button{padding:6px 8px}
+ .factory-app .metric-strip small{font-size:10px}
+ .factory-header .agenda-date small{font-size:10px}
+}
+@media(max-width:650px){
+ .factory-app .metric-strip{grid-template-columns:1fr 1fr}
+ .factory-app .metric-strip>button{padding:5px 10px}
+ .factory-app .metric-strip strong{font-size:14px}
+ .factory-app .metric-strip small{margin:0}
+ .factory-app .factory-header{gap:6px;padding:0 7px}
+ .factory-app .header-actions{gap:4px}
+ .factory-app .brand>span:not(.brand-mark){display:none}
+ .factory-app .yard-cash{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+ .factory-app .yard-cash>span{display:flex;gap:4px;font-size:10px}
+}

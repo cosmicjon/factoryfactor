@@ -1,3 +1,4 @@
+import { ItemIcon } from '../ui/ItemIcon';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { INITIATIVES, initiative as initiativeById } from '../../game/content';
 import { useGame } from '../../game/context';
@@ -54,7 +55,7 @@ export function SustainabilityPanel() {
               <div key={model.initiativeId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                    <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.initiativeId} size={36} />{model.name}</h4>
                     <p className="mt-0.5 text-xs text-slate-400">{model.description}</p>
                   </div>
                   <Badge tone={model.type === 'Social' ? 'violet' : 'emerald'}>{model.type}</Badge>
@@ -102,7 +103,7 @@ export function SustainabilityPanel() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                    <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.initiativeId} size={36} />{model.name}</h4>
                     <Badge tone={done ? 'emerald' : 'amber'}>
                       {done ? 'implantada' : `${active.progress.toFixed(0)}%`}
                     </Badge>

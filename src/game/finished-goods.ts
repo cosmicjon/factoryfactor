@@ -12,6 +12,7 @@ export interface FinishedLot {
   quality: number;
 }
 export interface LotPortion extends FinishedLot {
+  pickupTicket?:number;
   destination: 'contrato' | 'balcao';
   contractId?: string;
 }

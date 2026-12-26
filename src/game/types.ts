@@ -155,6 +155,7 @@ export type RoleId =
   | 'operador'
   | 'almoxarife'
   | 'manutencao'
+  | 'gestorRH'
   | 'supervisor'
   | 'vendedor'
   | 'pesquisador';
@@ -174,7 +175,7 @@ export interface RoleModel {
  * Áreas que podem rodar no piloto automático. Cada uma só liga quando existe
  * alguém contratado para ela — e o desempenho é o desempenho daquela pessoa.
  */
-export type DelegationAreaId = 'compras' | 'manutencao' | 'escalas' | 'rh' | 'comercial';
+export type DelegationAreaId = 'compras' | 'manutencao' | 'escalas' | 'rh' | 'comercial' | 'marketing' | 'sustentabilidade' | 'pesquisa';
 
 export interface DelegationArea {
   id: DelegationAreaId;
@@ -190,6 +191,9 @@ export interface DelegationArea {
 }
 
 export interface Employee {
+  daysOff?: number[];
+  breakHours?: 1 | 2;
+  life?: import("./attributes").Life;
   id: string;
   name: string;
   role: RoleId;
@@ -424,6 +428,8 @@ export type LedgerCategory =
   | 'energia'
   | 'frete'
   | 'armazenagem'
+  | 'sucata'
+  | 'taxas'
   | 'investimento'
   | 'multa'
   | 'marketing'
@@ -668,7 +674,7 @@ export interface LenderModel {
   monthlyRate: number;
   /** Prazos oferecidos, em meses de 30 dias. */
   terms: number[];
-  /** Taxa de abertura cobrada na liberação, sobre o principal. */
+  /** Taxa de abertura lançada na liberação e paga no ciclo de taxas, sobre o principal. */
   openingFee: number;
   description: string;
 }
@@ -795,6 +801,9 @@ export interface GameEvent {
 // ---------------------------------------------------------------- Estado
 
 export interface GameState {
+  closing?:import('./closing').Closing;
+  firstCounterSale?: boolean;
+  people?: import("./attributes").People;
   forklifts?: { gas: boolean; electric: boolean };
   movement?: import('./movement').Movement;
   movementLeads?: Partial<Record<import('./movement').Job,string>>;
@@ -809,6 +818,11 @@ export interface GameState {
   lastCounterLots?: {hour:number;lots:import('./finished-goods').LotPortion[]};
   autoReorderCashFloor?: number;
   productionRemainders?: Record<string,number>;
+  counterQuotes?: Record<string, import('./pickups').Pickup[]>;
+  nextPickup?: number;
+  pickupHistory?: {at:number;key:string;qty:number;ticket:number}[];
+  collected?: {hour:number;key:string;qty:number;ticket:number;arrival:number}[];
+  spotDemandRemainderPrices?: Record<string,number>;
   spotDemandRemainders?: Record<string,number>;
   skipUntilHour?: number;
   autoPauseImportant?: boolean;
@@ -820,6 +834,7 @@ export interface GameState {
   speed: 1 | 2 | 4;
 
   tutorialStep: number;
+  guide?: {steel?:string; received?:boolean; contract?:string; shipment?:string; fast?:boolean; reviewed?:boolean};
   tutorialCompleted: boolean;
   /** Tela de abertura já lida; enquanto false o jogo mostra a apresentação. */
   introSeen: boolean;
@@ -832,6 +847,9 @@ export interface GameState {
   stock: StockLine[];
   /** Unidades de operação: a matriz herdada e as filiais que vierem depois. */
   properties: Property[];
+  modules?: import("./modular").Cell[];
+  kanban?: import("./kanban").Kanban;
+  slotOrder?:number[]
   /**
    * Ampliações internas de armazenagem, somadas à capacidade dos imóveis.
    * Era `storageCapacity` e valia a capacidade inteira; hoje o espaço vem do
@@ -892,6 +910,7 @@ export interface GameState {
   founderEquity: number;
 
   /** Áreas rodando no piloto automático. */
+  administration?: import('./administration').Administration;
   delegation: Record<DelegationAreaId, boolean>;
 
   events: GameEvent[];

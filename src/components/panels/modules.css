@@ -1,0 +1,11 @@
+.ffplan{padding:16px;color:#183348;background:#f8fafb;border-radius:14px;font:14px/1.45 system-ui;min-width:0}
+.ffplan h3{font-size:14px;margin:16px 0 6px}.ffplan p{margin:7px 0;color:#465e72;font-size:13px}
+.ffplan button,.ffplan select{background:#e3ebef;color:#244356;border:1px solid #c9d7de;padding:9px;border-radius:8px;margin:2px;font:600 13px system-ui;cursor:pointer}
+.ffplan button:disabled{opacity:.45;cursor:default}.ffplan button.on{background:#09665d;color:white}.ffplan button:hover{border-color:#129887}
+.ffplan .lands,.ffplan .blocks{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;text-align:center;align-items:center}
+.ffplan .lands button,.ffplan .blocks button{margin:0;padding:8px 1px;min-height:46px}.ffplan small{display:block;font-size:10px}
+.ffplan .blocks{grid-template-columns:repeat(4,1fr);background:#c7d8da;padding:5px;border-radius:10px}.ffplan footer{padding:12px;margin-top:10px;border-radius:10px;background:#d5eee8}
+.ffplan .ffcatalog,.ffplan .ffstats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.ffplan .ffcatalog button{text-align:left;display:grid;gap:4px;font-size:12px;margin:0}
+.ffplan .ffcatalog small{font-size:11px}.ffplan .ffstats{grid-template-columns:1fr 1fr 1.3fr;background:#163c43;border-radius:12px;color:#fff;padding:12px;margin:10px 0;font-size:11px}
+.ffplan .ffstats b{display:block;font-size:16px}

@@ -55,10 +55,11 @@ export class ForkliftFleetManager {
   private readonly active = new Map<string, ForkliftRig>();
   constructor(private readonly layer: THREE.Group) {}
 
-  syncPosition(id: string, x: number, z: number, heading: number, progress: number, elapsed: number): void {
+  syncPosition(id: string, x: number, z: number, heading: number, progress: number, elapsed: number, loadHeight?: number): void {
     let rig = this.active.get(id);
     if (!rig) { rig = createForkliftRig(); this.active.set(id, rig); this.layer.add(rig.root); }
     updateForkliftRig(rig, x, z, heading, progress, elapsed);
+    if(rig.mast && loadHeight!==undefined)rig.mast.position.y=Math.max(0,loadHeight-.06);
   }
 
   retainOnly(activeIds: Set<string>): void {

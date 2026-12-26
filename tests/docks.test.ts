@@ -37,7 +37,7 @@ const pausedResult=projectDockHour(off,off,emptyFrame(off.hour),pending);assert.
 // Receiving and contract shipping use distinct actual dock endpoints.
 const shipping=base(31);shipping.employees=[worker(),worker("operador")];shipping.contracts=[contract()];shipping.shipments=[{id:'incoming',kind:'recebimento',description:'Aço',itemId:'aco-1020',qty:73.25,departedAtHour:0,arrivesAtHour:24,contractId:null,vehicleId:null,value:100,status:'em_transito'}];
 const shipped=tick(shipping),sf=projectDockHour(shipping,shipped,observeHour(shipping,shipped),[]).frame;
-const receipt=sf.flows.find(f=>f.kind==='recebimento')!;assert.equal(receipt.dock,1);assert.deepEqual(receipt.from,DOCKS[1].point);close(receipt.qty,73.25);
+const receipts=sf.flows.filter(f=>f.kind==='recebimento');assert.equal(receipts.length,4);assert.equal(new Set(receipts.map(r=>r.to.join())).size,4);for(const receipt of receipts){assert.equal(receipt.dock,1);assert.deepEqual(receipt.from,DOCKS[1].point)}assert.notDeepEqual(receipts[0].to,receipts[1].to);close(receipts.reduce((v,f)=>v+f.qty,0),73.25);
 const delivery=sf.flows.find(f=>f.kind==='entrega')!;assert.equal(delivery.dock,2);assert.equal(delivery.cargo,'contrato');assert.deepEqual(delivery.to,DOCKS[2].street);assert.ok(delivery.waypoints?.some(p=>p[0]===26&&p[1]===-6));
 assert.deepEqual(shipmentPosition('recebimento',1),DOCKS[1].point);assert.deepEqual(shipmentPosition('entrega',0),DOCKS[2].point);
 // Distinct product figures split actual stock rather than duplicating it.

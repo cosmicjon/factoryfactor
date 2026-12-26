@@ -75,3 +75,24 @@
 .move-wait{padding:4px 10px;background:#fff0d5;color:#743e10;border-radius:6px;max-height:145px;overflow:auto;margin-top:8px}
 .flow-picker .move-open{padding:7px 10px;font-weight:650;display:flex;gap:6px;width:auto;align-items:center;color:#194b49}
 .flow-picker .move-open.busy{background:#ffe7ba;color:#774109}
+
+.world-tools button.follow-active { background:#14645a;color:#fff }
+.world-tools { max-height:calc(100% - 35px);overflow-y:auto;scrollbar-width:thin }
+.world-tools button { flex-shrink:0 }
+
+.guide-in-panel{border-left:3px solid #37bea6;padding:10px 14px;background:#153648;color:#f0faff;font-size:14px;line-height:1.45;margin:0 0 12px}
+.guide-in-panel strong,.mission-card .guide-hint{color:#70eed0}
+.guide-in-panel button{padding:7px 14px;background:#70eed0;color:#0b3030;border-radius:7px;font-weight:700;margin-top:6px}
+.mission-card .mission-buttons{flex-wrap:wrap}
+@media(max-width:700px){.mission-card:not(.is-compact){max-height:calc(100% - 69px);overflow:auto}.mission-card .mission-buttons button{font-size:12px;padding:7px 9px}}
+.mission-card .guide-hint{color:#12634e;font-weight:650;margin-top:6px}
+.mission-card .tutorial-skip{color:#365968}
+@media(max-width:600px){
+ .mission-card:not(.is-compact){max-width:calc(100% - 84px);width:288px;padding:12px 14px}
+ .mission-card:not(.is-compact) p{max-height:none;overflow:visible}
+ .mission-card .tutorial-skip{margin-top:5px}
+}
+
+.crew-bubble{position:absolute;top:0;left:0;pointer-events:none;box-sizing:border-box;padding:7px 6px;background:#fffdf6;color:#183644;text-align:center;font:600 12px/1.35 system-ui;border:1px solid #21545a55;border-radius:13px 13px 13px 3px;box-shadow:0 3px 9px #102e4033}
+.crew-bubble[data-tone=urgent]{background:#ffedcb;border-color:#c98330;color:#733716}
+.crew-bubble[data-tone=icon]{font-size:15px}

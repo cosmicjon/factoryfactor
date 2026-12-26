@@ -3,6 +3,8 @@ import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import './horizontal-panels.css';
 
 export interface PanelTab { label: string; content: ReactNode }
+export const NoticeFocus=createContext<string|undefined>(undefined);
+export const GuidedTab=createContext<string|undefined>(undefined);
 const PanelNavigation = createContext<(label: string) => void>(() => {});
 
 /** Shortcuts change tabs without remounting their forms or losing drafts. */
@@ -21,8 +23,10 @@ export function HorizontalPanels({ tabs, label }: { tabs: PanelTab[]; label: str
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const [active, setActive] = useState(0);
-  const current = useRef(0);
+  const target=useContext(GuidedTab);
+  const first=Math.max(0,tabs.findIndex(t=>t.label===target));
+  const [active, setActive] = useState(first);
+  const current = useRef(first);
   const activate = (index: number, focus = false) => {
     const next = Math.max(0, Math.min(tabs.length - 1, index));
     current.current = next;

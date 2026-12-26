@@ -29,3 +29,39 @@ for(const upper of [false,true]){
  assert(!put.visible);
 }
 console.log('PASS receiving: shared forklift, independent workers, timing, pickup, two levels and parking');
+
+import {handlingCycles} from '../src/game/movement';
+import {HourClock} from '../src/game/hour-clock';
+import {floorObstacles,itinerary,replayClock,withApproaches} from '../src/visual/walking';
+const timer=new HourClock();
+for(const speed of [1,2,4]){
+ const hour=8+speed;
+ const ms=timer.begin(hour,speed,false,0);
+ for(let i=0;i<60;i++)assert.equal(timer.minute(hour,(i+.5)*ms/60),i);
+ timer.hold(ms/2);
+ assert.equal(timer.minute(hour,ms*2),30);
+ assert.equal(timer.minute(hour+1,ms*2),0);
+}
+const samples=[30,120,240,480,900].map(qty=>{
+ const state=createInitialState();
+ state.hour=9;
+ state.employees=[worker('almoxarife','a')];
+ beginMoves(state);
+ assert(schedule(state,[{...cargo,qty,job:'recebimento',stops:handlingCycles(qty)}]));
+ const minutes=state.movement!.done[0].minutes;
+ const rows=sceneSchedule(state,[{...base,qty}]);
+ assert.equal(rows[0].duration,minutes/60);
+ const schedule3d=withApproaches(rows,state);
+ const actor=itinerary(state,schedule3d,0,[-20,3.8],floorObstacles(state));
+ const clock=replayClock([actor],schedule3d);
+ const entry=schedule3d[0];
+ let frames=0;
+ for(let i=0;i<960;i++){
+   const phase=(clock(i/960)-entry.delay)/entry.duration;
+   if(phase>=0&&phase<1)frames++;
+ }
+ return {qty,minutes,seconds:frames/60};
+});
+for(let i=1;i<samples.length;i++)assert(samples[i].seconds>samples[i-1].seconds);
+assert(samples[0].seconds<8);
+console.log(samples);

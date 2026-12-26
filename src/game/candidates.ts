@@ -258,6 +258,12 @@ const POOL: PoolEntry[] = [
 
   // -------------------------------------------------------- Supervisores
   {
+    id:'rh-marina',name:'Marina Campos',role:'gestorRH',skill:42,wageFactor:.95,traits:['Escuta ativa'],bio:'Organizava admissões e acompanhava a equipe no primeiro turno.',requiresReputation:0,
+  },{
+    id:'rh-raul',name:'Raul Mendes',role:'gestorRH',skill:64,wageFactor:1.12,traits:['Seleção'],bio:'Recrutava operadores e analisava o custo por vaga em uma fábrica de peças.',requiresReputation:0,
+  },{
+    id:'rh-celia',name:'Célia Tavares',role:'gestorRH',skill:89,wageFactor:1.38,traits:['Retenção'],bio:'Coordenou equipes de RH em três unidades industriais.',requiresReputation:45,
+  },{
     id: 'sup-bruno',
     name: 'Bruno Esteves',
     role: 'supervisor',

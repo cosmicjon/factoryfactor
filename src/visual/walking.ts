@@ -1,3 +1,6 @@
+import {cornerPace} from './stride'
+import {pace} from '../game/attributes'
+import {isCounterExit,travel} from './pallet-timing';
 import type {GameState} from '../game/types';
 import {employeePlace,machinePoint,stockPoint,type Flow,type Point} from './model';
 import {floorPlan} from './plant-layout';
@@ -16,6 +19,9 @@ export const tripPhase=(phase:number,n:number)=>phase<=.12||phase>=.93?phase:.12
 
 export function loadRoute(f:Flow,line:boolean):Point[]{
  const [x,z]=f.from;
+ // Handover at the rear bumper, before the vehicle carries the load away.
+ if(f.waypoints && (f.kind==='entrega'||f.kind==='expedicao_balcao'||(f.kind==='venda'&&f.stage==='saida')))
+   return [...f.waypoints.slice(0,-1),[26.45,f.to[1]]];
  if(line)return [[x+2.1,z+1.14],[x+2.1,7],...(f.waypoints?.slice(2)??[f.to])];
  return f.waypoints??[f.from,[x,7],[f.to[0],7],f.to];
 }
@@ -36,10 +42,13 @@ export function follower(route:Point[],lag:number,exit:boolean){
 }
 
 type Rect=[number,number,number,number];
+import {inventory,point} from '../game/modular'
 export function floorObstacles(s:GameState):Rect[]{
  const plan=floorPlan(s);
  const rect=(p:Point,w:number,h:number):Rect=>[p[0]-w,p[1]-h,p[0]+w,p[1]+h];
  return [
+   ...inventory(s).filter(c=>c.k==='locker'||c.k==='shelf'||c.k==='warehouse').map(c=>rect(point(c),c.r%2?.9:1.85,c.r%2?1.85:.9)),
+   ...inventory(s).filter(c=>c.k==='wall').map(c=>rect(point(c),c.r%2?.32:2.8,c.r%2?2.8:.32)),
    ...s.equipment.map((_,i)=>rect(machinePoint(i,s),1.8,1.22)),
    ...Array.from({length:plan.rackCount},(_,i)=>rect(stockPoint(i),1.9,.93)),
    ...plan.palletRacks.map(r=>rect(r.point,1.14,2.52)),
@@ -91,7 +100,7 @@ export function walkPath(a:Point,b:Point,blocks:Rect[]):Point[]{
  }
 }
 
-type Action={carry?:Notice['kind'];start:number;end:number;at:(phase:number)=>Pose};
+type Action={carry?:Notice['kind'];start:number;end:number;at:(phase:number,smooth?:boolean)=>Pose};
 export type Leg={start:number;end:number;points:Point[]};
 export function itinerary(s:GameState,replay:Replay,index:number,origin:Point,blocks:Rect[],since=0){
  const employee=s.employees[index],home=employeePlace(s,index).point;
@@ -121,13 +130,13 @@ export function itinerary(s:GameState,replay:Replay,index:number,origin:Point,bl
    if(f.employeeId!==employee.id)continue;
    const add=(start:number,end:number,at:Action['at'])=>actions.push({start:delay+duration*start,end:delay+duration*end,at});
    if(f.kind==='recebimento'){
-     const keys=receivingPath(f.to,false,partial),trips=tripCount(f,partial);
+     const keys=receivingPath(f.to,false,partial,s),trips=tripCount(f,partial);
      add(.08,.96,u=>{
        const p=sampleReceiving(keys,tripPhase(.08+u*.88,trips));
        return pose([p.x,p.z+.86*(1-p.boarding)],p.yaw,p.driving?'drive':'walk',.42*p.boarding);
      });
    }else if(f.kind==='material'){
-     const follow=follower(supplyRoute(f.from,f.to),1.12,false);
+     const follow=follower(f.waypoints??supplyRoute(f.from,f.to),1.12,false);
      add(.1,.94,u=>{
        const t=.1+u*.84;
        const body=follow(t>.73?1-ease((t-.73)/.21):ease((t-.17)/.38));
@@ -135,7 +144,16 @@ export function itinerary(s:GameState,replay:Replay,index:number,origin:Point,bl
      });
    }else{
      const follow=follower(loadRoute(f,fabrication>0),.9,f.kind==='entrega'||f.kind==='venda'||f.kind==='expedicao_balcao');
-     add(.18,.82,follow);
+     if(isCounterExit(f))add(.12,.95,u=>follow(travel(f,.12+.83*u)));
+     else add(.18,.82,u=>follow(travel(f,.18+.64*u)));
+   }
+ }
+ const talk=s.people?.lines?.find(l=>l.speaker===employee.id&&l.other)
+ if(talk&&since<.27&&!actions.some(a=>a.end>.21&&a.start<.75)){
+   const first=s.employees.findIndex(e=>e.id===(talk.reply?talk.other:talk.speaker))
+   if(first>=0&&s.employees.some(e=>e.id===talk.other)){
+     const [x,z]=employeePlace(s,first).point
+     actions.push({start:.27,end:.75,at:()=>pose([x+(talk.reply?.54:-.54),z+.4],talk.reply?-Math.PI/2:Math.PI/2)})
    }
  }
  actions.sort((a,b)=>a.start-b.start);
@@ -146,11 +164,12 @@ export function itinerary(s:GameState,replay:Replay,index:number,origin:Point,bl
    if(end<=time)return;
    const points=walkPath(from.point,dest.point,blocks);
    const len=lengthOf(points);
-   const start=Math.max(time,end-Math.max(.035,len/65));
+   const turn=cornerPace(points,len);
+   const start=Math.max(time,end-Math.max(.035,len*pace(employee,"walk")/65));
    if(len>.001)legs.push({start,end,points});
    if(start>time)parts.push({start:time,end:start,at:()=>({...pose(from.point,from.heading),paper:carry})});
-   parts.push({start,end,at:u=>{
-     const q=ease(u);
+   parts.push({start,end,at:(u:number,smooth=false)=>{
+     const q=smooth?turn(ease(u)):ease(u);
      const heading=direction(alongDockPath(points,Math.max(0,q-.01)),alongDockPath(points,Math.min(1,q+.01)));
      return {...pose(alongDockPath(points,q),len>.001?heading:dest.heading,len>.001?'walk':'idle'),paper:carry};
    }});
@@ -162,11 +181,11 @@ export function itinerary(s:GameState,replay:Replay,index:number,origin:Point,bl
    previous=action.at(1);time=action.end;
  }
  if(!actions.length||1-time>.24){
-   connect(pose(home),Math.min(1,time+Math.max(.07,distance(previous.point,home)/55)));
+   connect(pose(home),Math.min(1,time+Math.max(.07,distance(previous.point,home)*pace(employee,"walk")/55)));
    previous=pose(home,employee.station?Math.PI:0);
  }
- return {legs,at:(p:number)=>{
-   for(const a of parts)if(p<=a.end)return a.at(clamp01((p-a.start)/(a.end-a.start||1)));
+ return {legs,at:(p:number,smooth=false)=>{
+   for(const a of parts)if(p<=a.end)return a.at(clamp01((p-a.start)/(a.end-a.start||1)),smooth);
    return pose(previous.point,previous.heading);
  }};
 }
@@ -175,7 +194,8 @@ export function itinerary(s:GameState,replay:Replay,index:number,origin:Point,bl
 // Expand all simultaneous actions on one shared timeline, preserving dependencies.
 export function withApproaches(replay:Replay,state?:GameState):Replay{
  const boundaries=[...new Set(replay.map(r=>r.delay))].sort((a,b)=>a-b);
- const slot=.105;
+ // Scale approach time with the number of concurrent boundaries.
+ const slot=Math.min(.065,.32/Math.max(1,boundaries.length));
  const span=1+slot*boundaries.length;
  const before=(t:number)=>boundaries.filter(b=>b<t-1e-8).length*slot;
  const scheduled=replay.map(r=>{
@@ -204,12 +224,20 @@ export function replayClock(tracks:ReturnType<typeof itinerary>[],replay:Replay)
  const subdivide=(a:number,b:number,n:number)=>{
    for(let i=0;i<=n;i++)times.add(clamp01(a+(b-a)*i/n));
  };
- for(const track of tracks)for(const leg of track.legs)subdivide(leg.start,leg.end,24);
+ for(const track of tracks)for(const leg of track.legs)subdivide(leg.start,leg.end,48);
  for(const {delay,duration,flow,partial} of replay){
-   const n=flow.kind==='recebimento'?240*tripCount(flow,partial):100;
+   const n=flow.kind==='recebimento'?240*tripCount(flow,partial):144;
    subdivide(delay,delay+duration,n);
  }
- const raw=[...times].sort((a,b)=>a-b);
+ // Allocate screen time to waiting even when nobody is walking.
+ const stops=replay.filter(e=>isCounterExit(e.flow)).map(e=>[e.delay+.54*e.duration,e.delay+.74*e.duration]);
+ for(const [start,end] of stops){times.add(start);times.add(end);}
+ // Merge coincident boundaries produced by different floating-point sums.
+ const raw=[0];
+ for(const t of [...times].sort((a,b)=>a-b)){
+   if(t-raw[raw.length-1]>1e-10&&t<1-1e-10)raw.push(t);
+ }
+ raw.push(1);
  const cost=[0];
  const last=tracks.map(t=>t.at(0).point);
  for(let i=1;i<raw.length;i++){
@@ -218,8 +246,22 @@ export function replayClock(tracks:ReturnType<typeof itinerary>[],replay:Replay)
      const next=tracks[j].at(raw[i]).point;
      travel=Math.max(travel,distance(last[j],next));last[j]=next;
    }
-   cost.push(cost[i-1]+travel+60*(raw[i]-raw[i-1]));
+   const dwell=stops.reduce((sum,[a,b])=>sum+(b>a&&raw[i-1]>=a&&raw[i]<=b?18/(b-a):0),0);
+   cost.push(cost[i-1]+travel+(60+dwell)*(raw[i]-raw[i-1]));
  }
+ // Reserve time for idle minutes even when a short trip covers a long route.
+ // Packed hours still need the full distance budget for continuous motion.
+ const busy=Math.min(1,Math.max(0,...replay.map(e=>e.delay+e.duration)));
+ const share=replay.length ? .7*(1-busy) : 0;
+ const total=cost[cost.length-1];
+ for(let i=1;i<cost.length;i++)cost[i]=cost[i]*(1-share)+raw[i]*total*share;
+ // Monotone Hermite interpolation keeps the same event times while matching
+ // velocity on both sides of each sample. Harmonic means limit overshoot.
+ const slopes=raw.slice(1).map((t,i)=>(t-raw[i])/(cost[i+1]-cost[i]));
+ const tangent=raw.map((_,i)=>{
+   const a=slopes[i-1],b=slopes[i];
+   return i===0?b:i===slopes.length?a:2*a*b/(a+b);
+ });
  return (progress:number)=>{
    if(progress<=0||progress>=1)return clamp01(progress);
    const target=progress*cost[cost.length-1];
@@ -228,6 +270,8 @@ export function replayClock(tracks:ReturnType<typeof itinerary>[],replay:Replay)
      const mid=(hi+lo)>>1;
      if(cost[mid]<target)lo=mid;else hi=mid;
    }
-   return raw[lo]+(raw[hi]-raw[lo])*(target-cost[lo])/(cost[hi]-cost[lo]);
+   const width=cost[hi]-cost[lo],u=(target-cost[lo])/width;
+   return raw[lo]+(raw[hi]-raw[lo])*u*u*(3-2*u)
+     +width*u*(1-u)*((1-u)*tangent[lo]-u*tangent[hi]);
  };
 }

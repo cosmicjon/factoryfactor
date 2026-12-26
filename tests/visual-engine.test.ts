@@ -17,9 +17,38 @@ let initial=createInitialState();let idle=tick(initial);assert.equal(check(initi
 let game=initial;
 game=reducer(game,{type:'INTRO_ACK'});game=reducer(game,{type:'TUTORIAL_ACK'});game=reducer(game,{type:'INSPECT_EQUIPMENT',equipmentId:'eq-1'});game=reducer(game,{type:'ORDER_STOCK',itemId:'aco-1020',qty:240});game=reducer(game,{type:'SEARCH_CANDIDATES',channel:'recepcao'});
 let hire=game.candidates.find(c=>c.role==='operador');if(!hire){game=reducer(game,{type:'SEARCH_CANDIDATES',channel:'campanha'});hire=game.candidates.find(c=>c.role==='operador');}
-assert.ok(hire,'Recruitment must provide an operator');game=reducer(game,{type:'HIRE',candidateId:hire.id});game=reducer(game,{type:'ASSIGN_OPERATOR',employeeId:game.employees[0].id,equipmentId:'eq-1'});game=reducer(game,{type:'START_EQUIPMENT',equipmentId:'eq-1'});assert.equal(game.paused,false,'First machine starts original clock');game=reducer(game,{type:'SET_PRICE',productId:'sup-100',price:44});game=reducer(game,{type:'REFRESH_CONTRACTS'});const contract=game.contracts.find(c=>c.status==='aberto');assert.ok(contract,'Contract offers must exist');game=reducer(game,{type:'ACCEPT_CONTRACT',contractId:contract.id});game=reducer(game,{type:'TUTORIAL_ACK'});game=reducer(game,{type:'SET_AUTO_REORDER',itemId:'aco-1020',enabled:true,qty:300});game=reducer(game,{type:'TUTORIAL_ACK'});assert.equal(game.tutorialCompleted,true,'Original tutorial must be completable');assert.equal(game.persistenceEnabled,true);
-game=reducer(game,{type:'SET_AUTO_REORDER',itemId:'embalagem',enabled:true,qty:240});
+assert.ok(hire,'Recruitment must provide an operator');game=reducer(game,{type:'HIRE',candidateId:hire.id});
 let hours=0,flows=0,receipts=0,dispatches=0;
+function observeUntil(target:number){
+ for(let i=0;i<240&&game.tutorialStep<target-1;i++){
+   const next=reducer(game,{type:'TICK'});
+   if(next.hour!==game.hour){
+     const f=check(game,next);
+     hours++;flows+=f.flows.length;
+     receipts+=f.flows.filter(x=>x.kind==='recebimento').length;
+     dispatches+=f.flows.filter(x=>x.kind==='entrega').length;
+   }
+   game=next;
+ }
+ assert.equal(game.tutorialStep,target-1);
+}
+observeUntil(6);
+game=reducer(game,{type:'ASSIGN_OPERATOR',employeeId:game.employees[0].id,equipmentId:'eq-1'});
+game=reducer(game,{type:'START_EQUIPMENT',equipmentId:'eq-1'});
+assert.equal(game.paused,false);
+observeUntil(9);
+game=reducer(game,{type:'SET_PRICE',productId:'sup-100',price:44});
+game=reducer(game,{type:'SET_AUTO_REORDER',itemId:'aco-1020',enabled:true,qty:300});
+game=reducer(game,{type:'SET_AUTO_REORDER',itemId:'embalagem',enabled:true,qty:240});
+game=reducer(game,{type:'REFRESH_CONTRACTS'});
+const contract=game.contracts.find(c=>c.status==='aberto');
+assert.ok(contract,'Contract offers must exist');
+game=reducer(game,{type:'ACCEPT_CONTRACT',contractId:contract.id});
+observeUntil(15);
+game=reducer(game,{type:'GUIDE_REVIEW'});
+game=reducer(game,{type:'TUTORIAL_ACK'});
+assert.equal(game.tutorialCompleted,true);
+assert.equal(game.persistenceEnabled,true);
 for(let i=0;i<720;i++){
  for(const eq of game.equipment){if(eq.integrity<48&&eq.status!=='manutencao')game=reducer(game,{type:'MAINTAIN_EQUIPMENT',equipmentId:eq.id});}
  const next=tick(game),frame=check(game,next);hours++;flows+=frame.flows.length;receipts+=frame.flows.filter(f=>f.kind==='recebimento').length;dispatches+=frame.flows.filter(f=>f.kind==='entrega').length;game=next;

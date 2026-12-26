@@ -1,3 +1,5 @@
+import {BalanceSummary} from './ClosingPanel'
+import { ItemIcon } from '../ui/ItemIcon';
 import { finishedAllocation } from '../../visual/dock-model';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useState } from 'react';
@@ -7,7 +9,7 @@ import { estimatedUnitCost, missingForUnlock } from '../../game/engine';
 import { useGame } from '../../game/context';
 import {
   buildableUnits,
-  demandFor,
+  demandFor, counterPrice, priceResponse,
   formatInt,
   formatMoney,
   plantQuality,
@@ -40,7 +42,9 @@ function ProductCard({ product }: { product: Product }) {
 
   const material = unitMaterialCost(state, product);
   const fullCost = estimatedUnitCost(state, product.id);
-  const effective = product.price * (1 - state.strategy.discount);
+  const effective = counterPrice(product.price, state.strategy.discount);
+  const proposed = counterPrice(draftPrice, state.strategy.discount);
+  const valid = draftPrice >= 1 && Number.isSafeInteger(Math.round(draftPrice * 100));
   const margin = effective > 0 ? (effective - fullCost) / effective : 0;
   const demand = demandFor(state, product);
   const inStock = state.finishedGoods[product.id] ?? 0;
@@ -51,7 +55,7 @@ function ProductCard({ product }: { product: Product }) {
       <div className="rounded-lg border border-dashed border-slate-700 bg-slate-900/30 p-3">
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-sm font-medium text-slate-400">
-            {product.name} <span className="text-xs">({product.sku})</span>
+            <ItemIcon id={product.id} size={32} />{product.name} <span className="text-xs">({product.sku})</span>
           </h4>
           <Badge tone="amber">ainda bloqueado</Badge>
         </div>
@@ -77,7 +81,7 @@ function ProductCard({ product }: { product: Product }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="text-sm font-medium text-slate-100">
-            {product.name} <span className="text-xs text-slate-400">({product.sku})</span>
+            <ItemIcon id={product.id} size={32} />{product.name} <span className="text-xs text-slate-400">({product.sku})</span>
           </h4>
           <p className="mt-0.5 text-xs text-slate-400">{product.description}</p>
         </div>
@@ -128,7 +132,7 @@ function ProductCard({ product }: { product: Product }) {
             return (
               <Row
                 key={line.itemId}
-                label={model.name}
+                label={<> <ItemIcon id={model.itemId} size={26} />{model.name}</>}
                 value={`${line.qty} ${model.unit}/un.`}
               />
             );
@@ -142,19 +146,21 @@ function ProductCard({ product }: { product: Product }) {
             label="Mudar o preço para"
             value={draftPrice}
             min={1}
-            step={1}
+            step={0.01}
             suffix="R$/un."
             onChange={setDraftPrice}
           />
           <Button
-            disabled={draftPrice === product.price || draftPrice < 1}
+            disabled={draftPrice === product.price || !valid}
             onClick={() => dispatch({ type: 'SET_PRICE', productId: product.id, price: draftPrice })}
           >
             Confirmar preço
           </Button>
           <p className="text-[11px] text-slate-500">
-            O cliente paga {formatMoney(draftPrice * (1 - state.strategy.discount))} depois do
-            desconto de balcão.
+            {!valid ? 'Informe um preço válido a partir de R$ 1,00.' :
+              !priceResponse(proposed, product.referencePrice) ?
+              'Sem novos compradores nesse preço. Os pedidos anteriores mantêm o valor combinado.' :
+              `Novos pedidos a ${formatMoney(proposed)} por peça após o desconto.`}
           </p>
         </div>
       </div>
@@ -174,7 +180,7 @@ export function SalesStation() {
         title="📈 Vendas"
         subtitle="O que a fábrica vende, por quanto, e quanto fica reservado para os contratos. Preço mexe direto na procura."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><PanelActions actions={[{"tab": "Catálogo", "label": "Ajustar preços e produtos"}, {"tab": "Estratégia", "label": "Ajustar estratégia"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><BalanceSummary sales/><PanelActions actions={[{"tab": "Catálogo", "label": "Ajustar preços e produtos"}, {"tab": "Estratégia", "label": "Ajustar estratégia"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Produtos à venda"
           value={`${inLine.length} de ${state.products.length}`}
@@ -191,7 +197,7 @@ export function SalesStation() {
           label="Estratégia de preço"
           value={POSITIONING.find((p) => p.id === state.strategy.positioning)?.label ?? '—'}
         />
-      </div><Card title="Disponível no balcão" hint="Peças já reservadas para contratos ficam fora deste saldo."><div className="compact-list">{inLine.map(product=><article key={product.id}><div><strong>{product.name}</strong><small>{formatMoney(product.price)} por peça · procura de {Math.round(demandFor(state,product))}/dia</small></div><span className="list-value">{Math.floor((allocation.find(a=>a.productId===product.id)?.counter??0)+1e-8)} un.</span></article>)}</div>{inLine.length===0&&<Empty>Nenhum produto ativo. Abra o catálogo para escolher.</Empty>}</Card></>},
+      </div><Card title="Disponível no balcão" hint="Peças já reservadas para contratos ficam fora deste saldo."><div className="compact-list">{inLine.map(product=><article key={product.id}><div><strong><ItemIcon id={product.id} size={32} />{product.name}</strong><small>{formatMoney(counterPrice(product.price, state.strategy.discount))} por peça · procura de {Math.round(demandFor(state,product))}/dia</small></div><span className="list-value">{Math.floor((allocation.find(a=>a.productId===product.id)?.counter??0)+1e-8)} un.</span></article>)}</div>{inLine.length===0&&<Empty>Nenhum produto ativo. Abra o catálogo para escolher.</Empty>}</Card></>},
 {label:"Estratégia",content:<><Card
         className="mb-5"
         title="Estratégia de preço"

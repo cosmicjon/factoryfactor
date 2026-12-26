@@ -1,9 +1,11 @@
+import {approach} from './annex'
+import {floorObstacles,walkPath} from './walking'
 import {roles,onDuty,type Job} from '../game/movement';
 import type { GameState } from '../game/types';
 import { dayOf, isDayShift, isRunningNow } from '../game/selectors';
 import { allocateFinishedLots } from '../game/finished-goods';
-import type { Flow, Frame, PendingSale } from './model';
-import { expeditionPallets, palletForLot } from './expedition-model';
+import type { Flow, Frame, PendingSale, Point } from './model';
+import { expeditionBays, expeditionPallets, palletForLot } from './expedition-model';
 import { floorPlan } from './plant-layout';
 import { DOCKS, FINISHED_ZONES, dockExitPath, palletApproach, palletTransferPath } from './dock-layout';
 
@@ -43,6 +45,10 @@ export function projectDockHour(before:GameState,after:GameState,raw:Frame,pendi
     if(held)held.qty+=flow.qty;else queue.push({productId:flow.itemId,label:flow.label,qty:flow.qty,soldAtHour:after.hour,...(flow.lotId?{lotId:flow.lotId}:{}),...(flow.source?{source:flow.source}:{}),...(flow.orderId?{orderId:flow.orderId}:{}),...(flow.createdHour!==undefined?{createdHour:flow.createdHour}:{})});
   }
   const afterPositions=expeditionPallets(after,queue);
+  // A lot sold in its production hour still passes through a physical shelf.
+  const occupied=new Set(afterPositions.map(p=>p.point.join(',')+':'+p.level));
+  const free=expeditionBays(after).filter(b=>b.rackId).flatMap(b=>Array.from({length:b.levels},(_,level)=>({...b,level})))
+    .filter(b=>!occupied.has(b.point.join(',')+':'+b.level));
   // Resolve splits by actual lot and owner. A contract may reserve an older
   // counter lot without producing anything in this hour.
   const old=allocateFinishedLots(before);
@@ -61,13 +67,19 @@ export function projectDockHour(before:GameState,after:GameState,raw:Frame,pendi
         lot.qty-=qty;remaining-=qty;
       }
       if(remaining>0){
-        const to=palletForLot(afterPositions,'balcao',flow.itemId,flow.lotId)?.point??FINISHED_ZONES.balcao;
-        flows.push({...flow,qty:remaining,to,waypoints:[flow.from,[flow.from[0],7],...palletApproach(to,afterCrossAisle)],cargo:'balcao',color:'#cbab75'});
+        const slot=palletForLot(afterPositions,'balcao',flow.itemId,flow.lotId)
+          ??palletForLot(beforePositions,'balcao',flow.itemId,flow.lotId)??free.shift();
+        const to=slot?.point??FINISHED_ZONES.balcao;
+        flows.push({...flow,qty:remaining,toLevel:slot?.level,to,waypoints:[flow.from,[flow.from[0],7],...palletApproach(to,afterCrossAisle)],cargo:'balcao',color:'#cbab75'});
       }
     }else if(flow.kind==='venda'){
       const from=palletForLot(beforePositions,'balcao',flow.itemId,flow.lotId)?.point
         ??flows.find(l=>l.kind==='producao'&&l.lotId===flow.lotId&&l.cargo==='balcao')?.to??flow.from;
-      if(open)flows.push({...flow,from,stage:'saida',to:DOCKS[3].street,waypoints:dockExitPath(3,from,beforeCrossAisle)});
+      if(open){
+        const path=dockExitPath(3,from,beforeCrossAisle);
+        path.splice(-3,3,DOCKS[3].staging,DOCKS[3].point,DOCKS[3].street);
+        flows.push({...flow,from,stage:'saida',to:DOCKS[3].street,waypoints:path});
+      }
       else{
         const to=palletForLot(afterPositions,'aguardo',flow.itemId,flow.lotId)?.point??DOCKS[3].staging;
         flows.push({...flow,from,stage:'aguardando',to,waypoints:palletTransferPath(from,to,beforeCrossAisle,afterCrossAisle)});
@@ -89,15 +101,47 @@ export function projectDockHour(before:GameState,after:GameState,raw:Frame,pendi
       if(from)flows.push({id:after.hour+':reserve:'+l.id+':'+task.key,kind:'reserva',label:'Reserva · '+task.label,itemId:l.productId,lotId:l.id,contractId:task.key,qty:l.qty,unit:'un.',from,to,waypoints:palletTransferPath(from,to,beforeCrossAisle,afterCrossAisle),color:'#548ddd',cargo:'contrato',dock:2});
       if(loaded){
         const exit=flows.find(f=>f.kind==='entrega'&&f.contractId===task.key&&f.lotId===l.id);
-        if(exit){exit.from=to;exit.waypoints=dockExitPath(2,to,beforeCrossAisle);}
+        if(exit){
+          const transfer=flows.find(f=>f.kind==='reserva'&&f.contractId===task.key&&f.lotId===l.id);
+          if(transfer)transfer.pickupId=exit.id;
+          exit.from=to;exit.waypoints=dockExitPath(2,to,beforeCrossAisle);}
       }
     }
   }
-  const order:Job[]=['recebimento','reserva','entrega','material','producao','venda','expedicao_balcao'];
-  flows.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));
   for(const flow of flows){
+    const match=(point:number[])=>(p:typeof beforePositions[number])=>p.point[0]===point[0]&&p.point[1]===point[1]&&p.lot.id===flow.lotId;
+    if(flow.kind==='producao')flow.toLevel??=afterPositions.find(match(flow.to))?.level;
+    if(flow.kind==='reserva'||flow.kind==='venda')flow.fromLevel=beforePositions.find(match(flow.from))?.level??
+      flows.find(f=>f.kind==='producao'&&f.lotId===flow.lotId&&f.to===flow.from)?.toLevel;
+  }
+  // Keep the shelf occupied during the gap between storage and pickup.
+  for(const flow of flows)if(flow.kind==='producao'&&flow.cargo==='balcao'&&flow.toLevel!==undefined){
+    const sold=flows.find(f=>f.kind==='venda'&&f.itemId===flow.itemId&&f.lotId===flow.lotId&&
+      f.from[0]===flow.to[0]&&f.from[1]===flow.to[1]);
+    if(sold&&!palletForLot(afterPositions,'balcao',flow.itemId,flow.lotId))flow.pickupId=sold.id;
+  }
+  const order:Job[]=['recebimento','reserva','entrega','material','producao','venda','expedicao_balcao'];
+  // Preserve the engine's arrival order, including multi-pallet shipments.
+  const booked=(f:Flow)=>after.movement?.done.findIndex(t=>
+    (!f.pickupTicket||f.pickupTicket===t.pickupTicket)&&t.job===(f.kind==='venda'?'expedicao_balcao':f.kind)&&t.key===(f.taskKey??f.contractId??f.itemId))??-1;
+  flows.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||
+    (['recebimento','entrega','venda'].includes(a.kind)?booked(a)-booked(b):0));
+  const obstacles=flows.some(f=>f.kanban)?floorObstacles(after):[]
+  for(const flow of flows){
+    if(flow.kanban){
+      const refill=flow.taskKey?.startsWith('kanban-')
+      const start:Point=refill?[flow.from[0],flow.from[1]+1.28]:flow.from
+      const end:Point=refill?flow.to:[flow.to[0],flow.to[1]+1.65]
+      flow.waypoints=walkPath(start,end,obstacles)
+    }
+    if(flow.kind!=='recebimento'&&(Math.abs(flow.from[0])>=35||Math.abs(flow.to[0])>=35)){
+      const start=approach(before,flow.from),end=approach(after,flow.to)
+      const a:Point[]=start.length?[flow.from,...start.reverse()]:[flow.from,[flow.from[0],7]]
+      const b:Point[]=end.length?[...end,flow.to]:flow.dock&&flow.stage==='saida'?[DOCKS[flow.dock].staging,DOCKS[flow.dock].point,flow.to]:[[flow.to[0],7],flow.to]
+      flow.waypoints=[...a,...b]
+    }
     const job=flow.kind==='venda'?'expedicao_balcao':flow.kind;
-    const task=after.movement?.done.find(t=>t.job===job&&t.key===(flow.taskKey??flow.contractId??flow.itemId));
+    const task=after.movement?.done.find(t=>(!flow.pickupTicket||flow.pickupTicket===t.pickupTicket)&&(!flow.kanban||t.employeeId===flow.employeeId)&&t.job===job&&t.key===(flow.taskKey??flow.contractId??flow.itemId));
     const legacy=flow.kind==='expedicao_balcao'?after.employees.find(e=>roles.expedicao_balcao.includes(e.role)&&onDuty(after,e)):undefined;
     flow.employeeId=task?.employeeId??legacy?.id;
     flow.worker=task?.name??legacy?.name;

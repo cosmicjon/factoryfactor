@@ -70,8 +70,8 @@ export function moraleReport(state: GameState, employee: Employee): MoraleReport
         : `Ganha ${((wageRatio - 1) * 100).toFixed(0)}% acima do piso de ${role.name}.`,
   });
 
-  // 2) Cansaço. Só sobe de verdade com turno da noite.
-  const cansaco = -employee.fatigue * 0.36;
+  // 2) Cansaço. Inclui a carga mental e o estresse persistente.
+  const cansaco = -employee.fatigue * 0.36 - (employee.life?.mental??0)*0.08 - (employee.life?.stress??0)*0.1;
   if (cansaco < -1) {
     factors.push({
       label: 'Cansaço acumulado',

@@ -1,4 +1,5 @@
-import {equipmentModel,itemModel} from '../game/content';
+import {materialBins} from './warehouse-layout'
+import {equipmentModel,itemModel,toolModel} from '../game/content';
 import {contractStage,contractStock,inTransit} from '../game/finished-goods';
 import {equipmentReport,isRunningNow} from '../game/selectors';
 import type {Equipment,GameState} from '../game/types';
@@ -21,9 +22,10 @@ export function machineStatus(s:GameState,eq:Equipment){
 
 export function inspect(s:GameState,f:Frame,id:string){
   const plan=floorPlan(s,f.pendingSales);
+  const bins=materialBins(s)
   const options=[
     ...s.equipment.map((e,i)=>({id:e.id,name:equipmentModel(e.modelId).name+' · '+(i+1),point:machinePoint(i,s)})),
-    ...Array.from({length:plan.rackCount},(_,i)=>({id:'stock-'+i,name:'Rack '+(i+1)+' · '+(s.stock[i]?itemModel(s.stock[i].itemId).name:'Vazio'),point:stockPoint(i)})),
+    ...bins.map((b,i)=>({id:'stock-'+i,name:(b.cell&&b.cell.lot!=='heranca-interior'?'Lote '+(Number(b.cell.lot.slice(5))+1)+' · ':'')+(b.cell?.k==='locker'?'Armário ':'Rack ')+(i+1)+' · '+b.used.toLocaleString('pt-BR',{maximumFractionDigits:1})+' / '+b.capacity.toLocaleString('pt-BR',{maximumFractionDigits:1})+' pts',point:b.point})),
     ...plan.palletRacks.map(r=>({id:r.id,name:'Porta-paletes '+r.id.slice(5),point:r.point})),
     ...Object.values(DOCKS).map(d=>({id:'dock-'+d.number,name:d.label,point:d.point}))
   ];
@@ -32,7 +34,7 @@ export function inspect(s:GameState,f:Frame,id:string){
   let detail='';
   const eq=s.equipment.find(e=>e.id===id);
   const rack=plan.palletRacks.find(r=>r.id===id);
-  const stock=s.stock[Number(id.slice(6))];
+  const bin=bins[Number(id.slice(6))],stock=bin?.contents[0];
   const dock=Number(id.slice(5));
   let flows=f.flows;
   if(eq){
@@ -49,8 +51,8 @@ export function inspect(s:GameState,f:Frame,id:string){
     detail=pallets.length?pallets.map(p=>p.lot.id+' · '+p.qty+' un.').join(' / '):'Sem pallets';
     flows=flows.filter(l=>rack.bays.some(b=>[l.from,l.to].some(p=>p[0]===b[0]&&p[1]===b[1])));
   }else if(id.startsWith('stock-')){
-    detail=stock?stock.qty.toLocaleString('pt-BR')+' '+itemModel(stock.itemId).unit+' disponíveis':'Sem material alocado';
-    flows=flows.filter(l=>l.itemId===stock?.itemId);
+    detail=[...bin.tools.map(t=>toolModel(t.modelId).name),...bin.contents.map(l=>itemModel(l.itemId).name+' · '+l.qty.toLocaleString('pt-BR')+' '+itemModel(l.itemId).unit)].join(' / ')||'Sem material alocado';
+    flows=flows.filter(l=>[l.from,l.to].some(p=>p[0]===bin.point[0]&&p[1]===bin.point[1]));
   }else{
     flows=flows.filter(l=>l.dock===dock||(dock===2&&l.cargo==='contrato'));
     if(dock===2)detail=s.contracts.filter(c=>c.status==='ativo'||inTransit(s,c.id).length).map(c=>{
@@ -67,5 +69,7 @@ export function inspect(s:GameState,f:Frame,id:string){
   }
   const related=s.movement?.waiting.filter(t=>dock===1&&t.job==='recebimento'||dock===2&&['reserva','entrega'].includes(t.job)||dock===3&&['venda','expedicao_balcao'].includes(t.job));
   if(id.startsWith('dock-')&&related?.length)detail+=' · '+related.map(t=>t.label+' — '+t.reason).join(' / ');
-  return {options,frame:{...f,flows,focus:selected},detail};
+  const icon = eq?.modelId ?? (id.startsWith('dock-') ? 'caminhao' :
+    id.startsWith('stock-') ? stock?.itemId ?? 'porta-paletes' : 'porta-paletes');
+  return {icon,options,frame:{...f,flows,focus:selected},detail};
 }

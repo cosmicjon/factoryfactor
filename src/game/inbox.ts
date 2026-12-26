@@ -1,3 +1,7 @@
+import {scheduleOf} from './closing'
+import {shortDate as shortDay} from './calendar'
+import {forecast,atHour} from './engine';
+import {storageAreas} from './warehouse'
 import {needsDispatch,contractStock} from './finished-goods';
 // Caixa de entrada.
 //
@@ -28,12 +32,10 @@ import {
 import { QUIT_PATIENCE } from './morale';
 import { machineSlots } from './properties';
 import {
-  buildableUnits,
   dayOf,
   formatInt,
   formatMoney,
   isUnlocked,
-  shiftCapacity,
   storageCapacity,
   storageUsed,
 } from './selectors';
@@ -64,6 +66,8 @@ export interface InboxItem {
   /** Para onde o botão leva. */
   view: ViewId;
   cta: string;
+  tab?: string;
+  focus?: string;
 }
 
 const ORDER: Record<InboxPriority, number> = { alta: 0, media: 1, baixa: 2 };
@@ -172,35 +176,30 @@ export function inbox(state: GameState): InboxItem[] {
         id: 'rh-curriculos',
         kind: 'pessoas',
         from: canal ? recruitmentChannel(canal).name : 'Recrutamento',
-        subject: `${state.candidates.length} currículo(s) aguardando resposta`,
+        subject: `${state.candidates.length} ${state.candidates.length===1?'currículo':'currículos'} aguardando resposta`,
         body:
           state.candidates
-            .map((c) => `${c.name} (${c.skill} de experiência, pede ${formatMoney(c.expectedWage)}/h)`)
+            .map((c) => `${c.name} (pede ${formatMoney(c.expectedWage)}/h)`)
             .join(' · ') +
           '. Quem você não contratar continua na praça — até outra fábrica levar.',
         day: today,
         priority: 'baixa',
         view: 'rh',
-        cta: 'Ver currículos',
+        cta: 'Ver currículos', tab:'Contratação',
       });
     }
 
-    const vagas = state.equipment.reduce(
-      (sum, eq) =>
-        sum + Math.max(0, equipmentModel(eq.modelId).operatorsRequired - eq.operators.length),
-      0,
-    );
-    if (vagas > 0) {
+    const vacancy = state.equipment.find(eq => eq.operators.length < equipmentModel(eq.modelId).operatorsRequired);
+    if (vacancy) {
+      const free = state.employees.find(e => e.role === 'operador' && !e.station);
+      const machine = equipmentModel(vacancy.modelId).name;
       items.push({
-        id: 'rh-vagas',
-        kind: 'pessoas',
-        from: 'Chão de fábrica',
-        subject: `${vagas} posto(s) de operação sem gente`,
-        body: 'Máquina sem operador não produz e o galpão custa igual. Aloque quem está livre ou contrate.',
-        day: today,
-        priority: 'alta',
-        view: 'rh',
-        cta: 'Ver equipe',
+        id: free ? 'rh-alocar' : 'rh-vagas', kind: 'pessoas', from: 'Chão de fábrica',
+        subject: free ? `${free.name} está disponível para operar` : 'Falta operador para a produção',
+        body: free ? `Em “Quem opera”, selecione um operador para ${machine}.` : `Contrate um operador de máquina para ${machine}.`,
+        day: today, priority:'alta', view:free?'producao':'rh',
+        cta:free?'Alocar operador':'Contratar operador', tab:free?'Máquinas':'Contratação',
+        focus:free?'assign-'+vacancy.id:'operador',
       });
     }
   }
@@ -215,8 +214,8 @@ export function inbox(state: GameState): InboxItem[] {
       from: employee.name,
       subject: `Pedido de demissão em ${restam} dia(s)`,
       body:
-        `Satisfação em ${employee.morale.toFixed(0)}% há ${dias} dia(s) seguidos. Se sair, leva ` +
-        `${employee.skill} pontos de experiência junto e a vaga volta a ficar aberta.`,
+        `Satisfação crítica há ${dias} dia(s) seguidos. Se sair, leva ` +
+        `a experiência junto e a vaga volta a ficar aberta.`,
       day: today,
       priority: restam <= 2 ? 'alta' : 'media',
       view: 'rh',
@@ -225,7 +224,8 @@ export function inbox(state: GameState): InboxItem[] {
   }
 
   // ------------------------------------------------------------- Produção
-  const paradas = state.equipment.filter((e) => e.status === 'parado').length;
+  const ready = state.equipment.filter(e => e.status === 'parado' && e.operators.length >= equipmentModel(e.modelId).operatorsRequired);
+  const paradas = ready.length;
   const quebradas = state.equipment.filter((e) => e.status === 'quebrado').length;
   if (quebradas > 0) {
     items.push({
@@ -245,12 +245,9 @@ export function inbox(state: GameState): InboxItem[] {
       id: 'prod-paradas',
       kind: 'producao',
       from: 'Chão de fábrica',
-      subject: `${paradas} máquina(s) desligada(s)`,
-      body: 'Máquina parada não produz e o custo do galpão continua correndo.',
-      day: today,
-      priority: 'media',
-      view: 'producao',
-      cta: 'Ver máquinas',
+      subject: paradas === 1 ? 'Máquina pronta para ligar' : `${paradas} máquinas prontas para ligar`,
+      body: `${equipmentModel(ready[0].modelId).name} já tem equipe. Selecione “Colocar em operação” para iniciar.`,
+      day: today, priority: 'media', view: 'producao', cta: 'Ver máquina', tab:'Máquinas', focus:'start-'+ready[0].id,
     });
   }
 
@@ -287,43 +284,47 @@ export function inbox(state: GameState): InboxItem[] {
   }
 
   // -------------------------------------------------------------- Estoque
-  const ritmo = shiftCapacity(state);
-  for (const product of state.products.filter((p) => p.unlocked && p.active)) {
-    const horas = ritmo > 0 ? buildableUnits(state, product) / ritmo : Infinity;
-    if (horas >= 8) continue;
-    const faltando = product.bom
-      .filter((l) => (state.stock.find((x) => x.itemId === l.itemId)?.qty ?? 0) < l.qty * 40)
-      .map((l) => itemModel(l.itemId).name);
-
-    items.push({
-      id: `estoque-${product.id}`,
-      kind: 'estoque',
-      from: 'Almoxarifado',
-      subject: `Material do ${product.name} acabando`,
-      body:
-        `Dá para cerca de ${Math.max(0, horas).toFixed(0)}h de produção` +
-        (faltando.length > 0 ? ` — falta ${faltando.join(', ')}.` : '.') +
-        ' Faça o pedido ou ligue a reposição automática antes de a linha parar.',
-      day: today,
-      priority: horas < 3 ? 'alta' : 'media',
-      view: 'estoque',
-      cta: 'Comprar material',
-    });
+  // A mesma simulação de 24 horas do estoque considera escala, consumo e recebimentos.
+  if (state.equipment.some(eq => eq.status === 'operando')) {
+    const plan = forecast(state);
+    const seen = new Set<string>();
+    for (const risk of [...plan.risks].sort((a,b)=>a.hour-b.hour)) {
+      if (seen.has(risk.itemId)) continue;
+      seen.add(risk.itemId);
+      const model = itemModel(risk.itemId);
+      const loads = plan.incoming.filter(s => s.itemId === risk.itemId);
+      const ordered = loads.reduce((sum,s)=>sum+s.qty,0);
+      const stock = state.stock.find(s=>s.itemId===risk.itemId)?.qty ?? 0;
+      const missing = Math.max(0,Math.ceil((plan.usage[risk.itemId]??0)-stock-ordered-1e-6));
+      const tracking = loads.length>0 && missing===0;
+      const details = loads.map(s => `${formatInt(s.qty)} ${model.unit} · ${s.arrivesAtHour<=state.hour?'aguarda recebimento':atHour(s.arrivesAtHour)}`).join(', ');
+      items.push({
+        id: 'estoque-'+risk.itemId+'-'+(tracking?'acompanhar':loads.length?'parcial':'comprar'),
+        kind:'estoque',from:'Almoxarifado',
+        subject: model.name + (tracking?' · risco antes do recebimento':loads.length?' · pedido parcial':' · risco de falta'),
+        body: `${risk.product} pode parar em ${atHour(risk.hour)}. ` +
+          (details ? `Já pedido — ${details}. ` : '') +
+          (tracking ? 'Acompanhe a entrega e reveja o ritmo da produção.' :
+           missing ? `Faltam cerca de ${missing} ${model.unit} para as próximas 24 h.` : 'Confira o saldo e o consumo previsto.'),
+        day:today,priority:risk.hour-state.hour<=3?'alta':'media',view:'estoque',
+        cta:tracking?'Acompanhar entrega':loads.length?'Rever quantidade':'Comprar material',
+        tab:tracking?'Entregas':'Materiais',focus:tracking?undefined:'stock-'+risk.itemId,
+      });
+    }
   }
 
-  const ocupacao = (storageUsed(state) / Math.max(1, storageCapacity(state))) * 100;
-  if (ocupacao > 88) {
+  const areas=storageAreas(state)
+  for(const zone of [areas.warehouse,areas.production]){
+    const ocupacao=zone.load*100
+    if(ocupacao<=88)continue
     const temImoveis = isUnlocked(state, 'imoveis');
     items.push({
-      id: 'estoque-galpao',
+      id: 'estoque-'+zone.name,
       kind: 'estoque',
       from: 'Almoxarifado',
-      subject: `Depósito ${ocupacao.toFixed(0)}% ocupado`,
+      subject: `${zone.name} · ${ocupacao.toFixed(0)}% comprometido`,
       body:
-        'Perto de 100% a produção trava por falta de onde guardar peça pronta. Venda o estoque, ' +
-        (temImoveis
-          ? 'faça uma ampliação interna no Estoque ou ocupe outra unidade no painel Imóveis.'
-          : 'ou amplie o depósito na estação Estoque.'),
+        zone===areas.warehouse?'Consuma os insumos ou instale um rack de almoxarifado para receber mais material.':'Venda ou despache as peças prontas ou instale um porta-pallets para continuar produzindo.',
       day: today,
       priority: ocupacao > 95 ? 'alta' : 'media',
       view: temImoveis ? 'imoveis' : 'estoque',
@@ -470,6 +471,17 @@ export function inbox(state: GameState): InboxItem[] {
     }
   }
 
+  if(isUnlocked(state,'financas')){
+    let balance=state.cash
+    for(const r of scheduleOf(state)){
+      balance+=r.income-r.expenses
+      if((!r.income&&!r.expenses)||(r.date-today>1&&balance>=0))continue
+      items.push({id:'fechamento-'+r.date,kind:'capital',from:'Financeiro',day:r.date,
+        subject:(balance<0?'Falta de caixa prevista em ':'Fechamento em ')+shortDay(r.date),
+        body:r.names.join(' · ')+'. A receber '+formatMoney(r.income)+'. A pagar '+formatMoney(r.expenses)+'. Saldo projetado '+formatMoney(balance)+'.',
+        priority:balance<0?'alta':'media',view:'financas',tab:'Fechamentos',cta:'Ver fechamentos'})
+    }
+  }
   const vencendo = state.receivables.filter((r) => r.dueDay - today <= 2);
   if (vencendo.length > 0) {
     const valor = vencendo.reduce((sum, r) => sum + r.amount, 0);
@@ -505,7 +517,7 @@ export function inbox(state: GameState): InboxItem[] {
   return items.sort((a, b) => ORDER[a.priority] - ORDER[b.priority] || a.day - b.day);
 }
 
-const shortDay = (day: number): string => `d${day}`;
+
 
 const contractsLate = (state: GameState): number =>
   state.contracts.filter((c) => c.status === 'ativo' && c.lateDays > 0).length;

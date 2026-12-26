@@ -17,7 +17,7 @@ export function dispatchPlan(s:GameState){
  const m=s.movement;
  if(!m||m.hour!==s.hour)return {notices,span:0};
  const tasks=activity(m);
- const crew=s.employees.filter(e=>onDuty(s,e));
+ const crew=s.employees.filter(e=>onDuty(s,e)&&!e.life?.pause);
  const free=new Map<string,number>();
  const desk:Point=[8,10.45],stores:Point=[-18.7,4.6];
  function send(kind:Kind,key:string,sender:string,recipient:string,origin:Point,destination:Point){
@@ -33,6 +33,7 @@ export function dispatchPlan(s:GameState){
    const token=JSON.stringify([t.job,t.key,t.employeeId,t.stationId]);
    if(seen.has(token))continue;
    seen.add(token);
+   if(t.kanban)continue;
    const handler=t.employeeId;
    if(t.job==='material'){
      const i=s.equipment.findIndex(eq=>eq.id===t.stationId);
@@ -45,7 +46,7 @@ export function dispatchPlan(s:GameState){
      const line:Point=[x,z+1.65];
      const lead=delegateFor(s,'escalas');
      const issuer=crew.find(e=>e.id===lead?.id)??operator;
-     send(t.job,t.key,issuer.id,operator.id,[-2,6.45],line);
+     send(t.job,t.key,issuer.id,operator.id,[-4.5,11.3],line);
      send(t.job,t.key,operator.id,handler,line,stores);
    }else if(t.job==='venda'){
      const pick=tasks.find(p=>p.job==='expedicao_balcao'&&p.key===t.key);

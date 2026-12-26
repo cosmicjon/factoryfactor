@@ -1,8 +1,9 @@
+import {fixedCount} from '../game/warehouse'
+import {plot,extras,point,home,inside} from "../game/modular";
 import type { PendingSale } from './model';
 import type { GameState, ViewId } from '../game/types';
 import { machineSlots, propertyModel } from '../game/properties';
-import { storageCapacity } from '../game/selectors';
-import { palletRackCount, RACK_STREETS } from '../game/storage-expansion';
+import { legacyRacks, RACK_STREETS } from '../game/storage-expansion';
 
 export type LayoutPoint = [number, number];
 export const RACK_STREET_X = [-7.2,-2.4,2.4,7.2];
@@ -26,12 +27,14 @@ export const warehousePoint = (index: number): LayoutPoint => [-21 + (index % 2)
  * production and logistics remain the engine's shared company-wide operation. */
 export function plantAreas(state: GameState): PlantArea[] {
   let row = 0, equipment = 0;
-  return state.properties.map(unit => {
-    const model = propertyModel(unit.propertyId);
-    const rows = Math.max(1, Math.ceil(model.machineSlots / 3));
+  return state.properties.filter(u=>!plot(u.propertyId)).map(unit => {
+    const inherited=unit.propertyId===home
+    const model = {...propertyModel(unit.propertyId)}
+    if(inherited)model.machineSlots=inside(state,'bay').length
+    const rows = inherited?3:Math.max(1, Math.ceil(model.machineSlots / 3));
     const firstSlot = row * 3;
-    const north = productionSlotPoint(firstSlot + (rows - 1) * 3)[1] - 2.5;
-    const south = productionSlotPoint(firstSlot)[1] + 2.5;
+    const north = inherited?-12:productionSlotPoint(firstSlot + (rows - 1) * 3)[1] - 2.5;
+    const south = inherited?6:productionSlotPoint(firstSlot)[1] + 2.5;
     const area: PlantArea = {
       id: unit.id, name: model.name, firstSlot, slots: model.machineSlots,
       firstEquipment: equipment, equipmentCount: Math.max(0, Math.min(model.machineSlots, state.equipment.length - equipment)),
@@ -44,9 +47,14 @@ export function plantAreas(state: GameState): PlantArea[] {
 }
 
 export function equipmentPoint(state: GameState, index: number): LayoutPoint {
+  index=state.slotOrder?.[index]??index
+  const slot=inside(state,'bay')[index]
+  if(slot)return point(slot)
   const areas = plantAreas(state);
   const area = areas.find(unit => index >= unit.firstEquipment && index < unit.firstEquipment + unit.slots);
   if (area) return productionSlotPoint(area.firstSlot + index - area.firstEquipment);
+  const bay=extras(state,'bay')[index-areas.reduce((n,a)=>n+a.slots,0)]
+  if(bay)return point(bay)
   // Preserve visibility for old/imported states that exceed their slot count.
   const end = areas[areas.length - 1];
   const firstFree = end ? end.firstSlot + Math.ceil(end.slots / 3) * 3 : 0;
@@ -69,11 +77,9 @@ export interface FloorPlan {
 }
 export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): FloorPlan {
   const areas = plantAreas(state);
-  // Racks aggregate quantities. Bound decorative capacity slots at 48, while
-  // keeping one labeled rack per actual stock item and exact capacity in the UI.
-  const rackCount = Math.max(4, state.stock.length, Math.min(48, Math.ceil(storageCapacity(state) / 450)));
+  const rackCount=fixedCount(state)
   const warehouseNorth = warehousePoint(rackCount - 1)[1] - 2.5;
-  const lastEquipment = state.equipment.length ? equipmentPoint(state, state.equipment.length - 1)[1] - 2.5 : 1.5;
+  const lastEquipment = 1.5;
   // Reserve exactly the purchased machine bays, without an empty three-row hall.
   const productionNorth = Math.min(lastEquipment, ...areas.map(area => area.north));
   // Research moves behind raw materials and only grows when laboratories exist.
@@ -83,15 +89,25 @@ export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): 
   const researchX = -23 + researchWidth / 2;
   const researchZ = warehouseNorth - 3.5;
   const researchNorth = researchZ - (researchRows - 1) * 4.5 - 2.25;
-  const palletRacks=Array.from({length:palletRackCount(state)},(_,index)=>{
+  const palletRacks=Array.from({length:legacyRacks(state)},(_,index)=>{
     const street=index%RACK_STREETS,x=RACK_STREET_X[street],front=productionNorth-3.4-Math.floor(index/RACK_STREETS)*6;
     return {id:`rack-${index+1}`,street:street+1,point:[x,front-1.2] as LayoutPoint,bays:[[x,front],[x,front-2.4]] as LayoutPoint[]};
   });
+  palletRacks.unshift(...inside(state,'rack').map((c,i)=>{
+    const [x,z]=point(c)
+    return {id:'rack-'+(i+1),street:c.i%3+1,point:[x,z] as LayoutPoint,bays:[[x,z+1.2],[x,z-1.2]] as LayoutPoint[]}
+  }))
+  palletRacks.forEach((r,i)=>r.id='rack-'+(i+1))
   const racksNorth=Math.min(...palletRacks.flatMap(rack=>rack.bays.map(p=>p[1])))-2.5;
   // Building size depends on owned capacity and installed work areas, never on
   // the number of lots. Unused central space becomes expedition floor space.
-  const capacityNorth = -19 - Math.max(0, Math.ceil((storageCapacity(state) - 900) / 600)) * 2.5;
+  const core=state.properties.reduce((v,p)=>v+propertyModel(p.propertyId).capacity,0)+(state.storageExpansion??0)
+  const capacityNorth = -19 - Math.max(0, Math.ceil((core - 900) / 600)) * 2.5;
   const north = Math.min(capacityNorth, warehouseNorth - 1.5, researchNorth - 1.5, productionNorth - 4.5,racksNorth);
+  for(const c of extras(state,'rack')){
+    const [x,z]=point(c)
+    palletRacks.push({id:'rack-'+(palletRacks.length+1),street:c.i%4+1,point:[x,z],bays:[[x,z+1.2],[x,z-1.2]]})
+  }
   const south = 19;
   const area = (id: ViewId, name: string, color: string, x: number, front: number, back: number, width: number) =>
     ({ id, name, color, center: [x, (front + back) / 2] as LayoutPoint, size: [width, front - back] as LayoutPoint });

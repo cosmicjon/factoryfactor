@@ -29,11 +29,16 @@ export function expeditionBays(state:GameState):PalletBay[]{
   const right=plan.logisticsAreas[0],[x,z]=right.center,[width,depth]=right.size;
   for(let zz=z+depth/2-1.5;zz>=z-depth/2+1.05;zz-=2.4)
     for(let xx=x-width/2+1.2;xx<=x+width/2-1.05;xx+=2.4)bays.push({point:[xx,zz],levels:1});
-  const racks=new Map(plan.palletRacks.flatMap(rack=>rack.bays.map(point=>[point.join(','),rack.id] as const)));
+  // The modular editor owns the addresses, including inherited and annex racks.
+  for(const rack of plan.palletRacks)for(const point of rack.bays)
+    bays.push({point,levels:RACK_LEVELS,rackId:rack.id});
   for(let row=0;;row++){
     const front=plan.productionNorth-3.4-row*6;if(front<plan.north+2.45)break;
     for(const zz of [front,front-2.4])if(zz>=plan.north+2.45){
-      for(const xx of RACK_STREET_X){const point:[number,number]=[xx,zz],rackId=racks.get(point.join(','));bays.push({point,levels:rackId?RACK_LEVELS:1,...(rackId?{rackId}:{})});}
+      for(const xx of RACK_STREET_X){
+        if(!plan.palletRacks.some(r=>Math.abs(r.point[0]-xx)<1.9&&Math.abs(r.point[1]-zz)<3.4))
+          bays.push({point:[xx,zz],levels:1});
+      }
     }
   }
   return bays;
@@ -45,20 +50,35 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
   const lots=expeditionLots(state,pending),positions:PalletPosition[]=[];
   const bays=expeditionBays(state),claimed=new Set<string>();
   if(!bays.length)return positions;
+  // Spread the first layer across racks and lots before stacking.
+  const racks=floorPlan(state).palletRacks
+  const byPlant=new Map<number,typeof racks>()
+  for(const rack of racks){
+    const x=rack.point[0],plant=Math.abs(x)<27?0:Math.sign(x)*(1+Math.floor((Math.abs(x)-35)/24))
+    const list=byPlant.get(plant)??[]
+    list.push(rack);byPlant.set(plant,list)
+  }
+  const rank=new Map<string,number>()
+  for(let side=0;side<2;side++)for(let i=0;i<racks.length;i++)for(const list of byPlant.values()){
+    const addr=list[i]?.bays[side]
+    if(addr)rank.set(addr.join(','),rank.size)
+  }
   const groups=(['contrato','aguardo','reservado','balcao'] as const).map(area=>{
     const zone=area==='reservado'?'contrato':area;
     const selected=lots.filter(l=>l.zone===zone&&(zone!=='contrato'||
       (area==='contrato')===Boolean(l.contractId&&staged(state,l.contractId))));
     const target=area==='aguardo'?[23,5]:area==='contrato'?[23,-6]:[1,-5];
-    const ordered=bays.filter(b=>area!=='contrato'||(!b.rackId&&b.point[0]>=12&&b.point[1]<0)).sort((a,b)=>
+    const ordered=bays.filter(b=>area==='contrato'?(!b.rackId&&b.point[0]>=12&&b.point[1]<0):
+      area==='aguardo'?(!b.rackId&&b.point[0]>=12&&b.point[1]>=0):true).sort((a,b)=>
       (area==='balcao'||area==='reservado'?Number(Boolean(b.rackId))-Number(Boolean(a.rackId)):0)||
+      (a.rackId&&b.rackId?(rank.get(a.point.join(','))??0)-(rank.get(b.point.join(','))??0):0)||
       Math.hypot(a.point[0]-target[0],a.point[1]-target[1])-Math.hypot(b.point[0]-target[0],b.point[1]-target[1]));
     return {zone,lots:selected,need:selected.reduce((n,l)=>n+l.pallets,0),capacity:0,bays:[] as PalletBay[],ordered};
   }).filter(group=>group.lots.length);
   const assign=(group:typeof groups[number])=>{
     while(group.ordered.length){
       const bay=group.ordered.shift()!,key=bay.point.join(',');if(claimed.has(key))continue;
-      claimed.add(key);group.bays.push(bay);group.capacity+=bay.levels;return true;
+      claimed.add(key);group.bays.push(bay);group.capacity+=bay.rackId?1:bay.levels;return true;
     }
     return false;
   };
@@ -71,7 +91,7 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
   }
   for(const group of groups){
     const {zone,lots:selected}=group;
-    const addresses=Array.from({length:RACK_LEVELS},(_,level)=>group.bays.filter(b=>level<b.levels).map(({point,rackId})=>({point,level,...(rackId?{rackId}:{})}))).flat();
+    const addresses=Array.from({length:RACK_LEVELS},(_,level)=>group.bays.filter(b=>level<b.levels).map(({point,rackId})=>({point,level,...(rackId?{rackId}:{})}))).flat().sort((a,b)=>Number(!!b.rackId)-Number(!!a.rackId));
     let cursor=0;
     for(let i=0;i<selected.length;i++){
       const lot=selected[i];

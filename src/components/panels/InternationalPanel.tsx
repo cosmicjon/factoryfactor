@@ -1,3 +1,4 @@
+import { ItemIcon } from '../ui/ItemIcon';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { MARKETS, market as marketById } from '../../game/content';
 import { useGame } from '../../game/context';
@@ -57,7 +58,7 @@ export function InternationalPanel() {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
-                      <span className="text-xl">{model.flag}</span> {model.name}
+                      <ItemIcon id={model.marketId} size={36} /> {model.name}
                     </h4>
                     <p className="mt-0.5 text-xs text-slate-400">{model.description}</p>
                   </div>
@@ -144,7 +145,7 @@ export function InternationalPanel() {
                 <div key={active.marketId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
-                      <span className="text-xl">{model.flag}</span> {model.name}
+                      <ItemIcon id={model.marketId} size={36} /> {model.name}
                     </h4>
                     <Badge tone="sky">desde o dia {active.enteredDay}</Badge>
                   </div>

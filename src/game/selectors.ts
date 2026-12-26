@@ -1,3 +1,6 @@
+import { regularHours, scheduled } from './schedule';
+import {storageAreas,storageProblem} from './warehouse'
+import {effective} from './attributes'
 import {needsDispatch} from './finished-goods';
 // Funções derivadas. A interface nunca calcula nada por conta própria:
 // pergunta aqui e mostra o resultado.
@@ -91,7 +94,7 @@ export const averageMorale = (state: GameState): number =>
 
 /** Supervisor coordena até 6 pessoas; acima disso o ganho satura. */
 export const supervisorFactor = (state: GameState): number => {
-  const supervisors = roleCount(state, 'supervisor');
+  const supervisors = state.employees.filter(e=>scheduled(e,state.hour)&&e.role==='supervisor'&&!e.life?.pause&&!e.life?.training&&isDayShift(state.hour)).length;
   if (supervisors === 0) return 1;
   const covered = Math.min(state.employees.length, supervisors * 6);
   const share = state.employees.length === 0 ? 0 : covered / state.employees.length;
@@ -104,7 +107,7 @@ export const supervisorFactor = (state: GameState): number => {
  * subestimava a folha em 20% em toda tela que a exibia.
  */
 export const dailyPayroll = (state: GameState): number =>
-  state.employees.reduce((sum, e) => sum + e.wage * SHIFT_HOURS, 0);
+  state.employees.reduce((sum, e) => sum + e.wage * regularHours(e,state.hour), 0);
 
 // ------------------------------------------------------------------ Ferramentas
 
@@ -176,7 +179,7 @@ export function equipmentReport(state: GameState, eq: Equipment): EquipmentRepor
   const operatorSkill =
     operators.length === 0
       ? 0
-      : operators.reduce((s, e) => s + e.skill, 0) / operators.length;
+      : operators.reduce((s, e) => s + effective(e), 0) / operators.length;
   const fatigue =
     operators.length === 0
       ? 0
@@ -208,7 +211,7 @@ export function equipmentReport(state: GameState, eq: Equipment): EquipmentRepor
       (operatorSkill - 50) * 0.25 +
       (eq.integrity - 100) * 0.25 -
       Math.max(0, eq.speed - 1) * 22 +
-      (roleCount(state, 'supervisor') > 0 ? 2 : 0),
+      (supervisorFactor(state)>1 ? 2 : 0),
     20,
     99,
   );
@@ -244,7 +247,9 @@ export function equipmentReport(state: GameState, eq: Equipment): EquipmentRepor
 
 /** Máquina ligada e dentro do turno escolhido — é o que de fato produz nesta hora. */
 export const isRunningNow = (state: GameState, eq: Equipment): boolean =>
-  eq.status === 'operando' && (isDayShift(state.hour) || eq.nightShift || overtimeActive(state, eq));
+  eq.status === 'operando' &&
+  !state.employees.some(e => eq.operators.includes(e.id) && !scheduled(e,state.hour)) &&
+  (isDayShift(state.hour) || eq.nightShift || overtimeActive(state, eq));
 
 /** Capacidade somada das máquinas que estão produzindo neste momento. */
 export const plantCapacity = (state: GameState): number =>
@@ -326,22 +331,8 @@ export function availableCash(state:GameState):number {
   return state.cash - (state.escrow?.entries ?? []).reduce((n,e)=>n+e.cash,0);
 }
 
-export function storageUsed(state: GameState): number {
-  const raw = state.stock.reduce((s, line) => s + line.qty * itemModel(line.itemId).volume, 0);
-  return raw + finishedTotal(state) * 0.8;
-}
-
-/**
- * Espaço total do depósito: o que os imóveis ocupados oferecem, mais as
- * ampliações internas já feitas, com o ganho de organização do almoxarife.
- *
- * Antes a capacidade era um número solto no estado que só crescia pelo botão de
- * ampliar. Agora ela tem origem física — alugar, financiar ou comprar uma
- * unidade é o que dá espaço de verdade.
- */
-export const storageCapacity = (state: GameState): number =>
-  (propertyCapacity(state) + (state.storageExpansion ?? 0)) *
-  (roleCount(state, 'almoxarife') > 0 ? 1.15 : 1);
+export const storageUsed=(s:GameState)=>storageAreas(s).used
+export const storageCapacity=(s:GameState)=>storageAreas(s).capacity
 
 /**
  * Devolver uma unidade locada é possível? O que estiver guardado e as máquinas
@@ -355,15 +346,8 @@ export function canRelease(state: GameState, unit: Property): string | null {
   if ((state.properties ?? []).length <= 1) return 'A fábrica precisa de pelo menos uma unidade.';
 
   const model = propertyModel(unit.propertyId);
-  const bonus = roleCount(state, 'almoxarife') > 0 ? 1.15 : 1;
-  const restante =
-    (propertyCapacity(state) - model.capacity + (state.storageExpansion ?? 0)) * bonus;
-  if (storageUsed(state) > restante) {
-    return (
-      `O que está guardado (${storageUsed(state).toFixed(0)}) não cabe nos ` +
-      `${restante.toFixed(0)} pontos que sobrariam.`
-    );
-  }
+  const issue=storageProblem(state,{...state,properties:state.properties.filter(p=>p.id!==unit.id),modules:state.modules?.filter(c=>c.lot!==unit.propertyId)})
+  if(issue)return issue+' sem espaço para o estoque e as reservas.'
   if (state.equipment.length > machineSlots(state) - model.machineSlots) {
     return `As ${state.equipment.length} máquinas não cabem nas vagas que sobrariam.`;
   }
@@ -406,10 +390,23 @@ export const marketingBoost = (state: GameState): number =>
     return sum + (model ? model.demandBoost : 0);
   }, 0);
 
-/** Demanda diária estimada do mercado local, em unidades. */
+export function counterPrice(price: number, discount: number): number {
+  return Math.round(Math.round(price * 100) * (1 - discount) + 1e-8) / 100;
+}
+
+// A resistência aumenta acima de 150% da referência e fecha o mercado em 200%.
+export function priceResponse(price: number, reference: number): number {
+  if (!Number.isFinite(price) || price <= 0 || !(reference > 0)) return 0;
+  const ratio = price / reference;
+  return Math.min(ratio ** -1.6, 2.4) * clamp(4 - 2 * ratio, 0, 1);
+}
+
+/** Demanda diária estimada do balcão, incluindo mercados externos. */
+import {loss} from './pickups'
 export function demandFor(state: GameState, product: Product): number {
-  const effectivePrice = product.price * (1 - state.strategy.discount);
-  const priceFactor = clamp(Math.pow(product.referencePrice / Math.max(effectivePrice, 1), 1.6), 0.12, 2.4);
+  const effectivePrice = counterPrice(product.price, state.strategy.discount);
+  const priceFactor = priceResponse(effectivePrice, product.referencePrice);
+  if (!priceFactor) return 0;
   const quality = plantQuality(state);
   const qualityFactor = clamp(0.55 + 0.65 * (quality / 100), 0.4, 1.3);
   const reputationFactor = 1 + (state.reputation - 50) / 220;
@@ -423,12 +420,11 @@ export function demandFor(state: GameState, product: Product): number {
 
   const local =
     product.baseDemand *
-    priceFactor *
     qualityFactor *
     reputationFactor *
     salesTeam *
     positioning *
-    (1 + marketingBoost(state));
+    (1 + marketingBoost(state))*(1+(state.administration?.reach?.day===dayOf(state.hour)?state.administration.reach.boost:0));
 
   const external = state.activeMarkets.reduce((sum, active) => {
     const model = marketById(active.marketId);
@@ -437,7 +433,7 @@ export function demandFor(state: GameState, product: Product): number {
     return sum + model.demand * share * qualityFactor;
   }, 0);
 
-  return Math.max(0, local + external);
+  return Math.max(0, (local + external) * priceFactor * (1-loss(state)/100));
 }
 
 // ------------------------------------------------------------------ Finanças
@@ -458,6 +454,7 @@ const CATEGORY_LABELS: Record<LedgerCategory, string> = {
   energia: 'Energia elétrica',
   frete: 'Fretes',
   armazenagem: 'Armazenagem',
+  taxas:'Taxas e encargos',sucata:'Gestão de sucata',
   investimento: 'Investimentos e aportes',
   multa: 'Multas contratuais',
   marketing: 'Marketing',

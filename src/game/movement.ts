@@ -1,3 +1,7 @@
+import { scheduled } from './schedule';
+import {pace,profile} from './attributes'
+import {extras,point,lotOrigin} from './modular'
+import {machineSlots} from './properties'
 import type {GameState,RoleId,Employee} from './types';
 import {isDayShift,isRunningNow} from './selectors';
 import {allocateFinishedLots} from './finished-goods';
@@ -22,12 +26,16 @@ export const roles:Record<Job,RoleId[]>={
   venda:['vendedor','supervisor','almoxarife','operador'],
   expedicao_balcao:['almoxarife','operador','supervisor','vendedor']
 };
-export type Task={job:Job;key:string;label:string;qty:number;unit?:string;manifest?:string};
+// One handling cycle per 120 units, including the initial pickup in setup.
+export const handlingCycles=(qty:number)=>Math.max(1,Math.ceil(qty/120));
+export type Task={pickupTicket?:number;stops?:number;pickAt?:string;kanban?:'refill'|'pick';job:Job;key:string;label:string;qty:number;unit?:string;manifest?:string};
 type Done=Task & {stationId?:string;continuing?:boolean;employeeId:string;name:string;support:boolean;minutes:number};
 type Pending=Task & {updated:number;since:number;reason:string};
 export interface Movement {
   hour:number;
   done:Done[];
+  transfers?:import("./kanban").Transfer[];
+  operation?:Record<string,number>;
   partial?:Done[];
   progress?:Record<string,{effort:number;qty:number;manifest?:string;employeeId?:string}>;
   cycles?:{machine:string;product:string;minutes:number}[];
@@ -36,6 +44,7 @@ export interface Movement {
   orders:Record<string,number>;
 }
 export function onDuty(s:GameState,e:Employee){
+  if(!scheduled(e,s.hour))return false;
   return isDayShift(s.hour)||s.equipment.some(m=>m.id===e.station&&m.operators.includes(e.id)&&isRunningNow(s,m));
 }
 export function beginMoves(s:GameState){
@@ -48,8 +57,12 @@ export const timing:Record<Job,readonly [number,number]>={
   entrega:[7,10], venda:[4,5], expedicao_balcao:[5,7]
 };
 export function baseMinutes(t:Task){
+  if(t.kanban==='pick')return 1+t.qty/24;
+  if(t.kanban==='refill')return 6+t.qty/12;
   const [setup,rate]=timing[t.job];
-  return setup+t.qty/rate;
+  const stops=t.stops??(t.manifest?t.manifest.split('|').length:1);
+  const perStop=t.job==='recebimento'?2:1;
+  return setup+t.qty/rate+Math.max(0,stops-1)*perStop;
 }
 export const activity=(m:Movement)=>[...m.done,...(m.partial??[])];
 const id=(t:Task)=>t.job+':'+t.key;
@@ -60,16 +73,28 @@ export function waitFor(s:GameState,t:Task,reason:string){
   else list.push({...t,since:s.hour,reason,updated:s.hour});
 }
 // Reserve the complete chain before consuming stock. No half-debited batch on failure.
-export function schedule(s:GameState,tasks:Task[],station?:string){
+export function schedule(s:GameState,tasks:Task[],station?:string,operation:Record<string,number>={}){
+  const occupied=(id:string)=>(s.movement?.operation?.[id]??0)+(operation[id]??0);
+  const prior=activity(s.movement!);
+  for(const [id,minutes] of Object.entries(operation)){
+    const used=prior.filter(t=>t.employeeId===id).reduce((n,t)=>n+t.minutes,0);
+    if(minutes>0 && used+occupied(id)>60){
+      waitFor(s,tasks[0],'Operador ocupado em outra tarefa');
+      return false;
+    }
+  }
   const m=s.movement!;
   const booked:Done[]=[];
   for(const t of tasks){
     const progress=m.progress??={};
     const saved=progress[id(t)];
     const previousEffort=saved?.qty===t.qty&&saved.manifest===t.manifest?saved.effort:0;
-    const effort=baseMinutes(t)-previousEffort;
+    const bays=extras(s,'bay')
+    const bay=station&&bays[(s.slotOrder?.[s.equipment.findIndex(e=>e.id===station)]??s.equipment.findIndex(e=>e.id===station))-machineSlots(s)+bays.length]
+    const extra=bay?(Math.abs(point(bay)[0])-(lotOrigin-47)+Math.abs(point(bay)[1]))/12:0
+    const effort=Math.max(.01,baseMinutes(t)+extra-previousEffort);
     const assignment=(employeeId:string)=>({
-      employeeId,stationId:station,continuing:previousEffort>0&&saved?.employeeId===employeeId
+      employeeId,stationId:t.pickAt??station,continuing:previousEffort>0&&saved?.employeeId===employeeId
     });
     const assigned=[...activity(m),...booked];
     let liftRemaining=60;
@@ -80,17 +105,25 @@ export function schedule(s:GameState,tasks:Task[],station?:string){
       if(s.forklifts?.[lift]===false){waitFor(s,t,label+' indisponível');return false;}
       liftRemaining=60-used;
     }
-    const allowed=roles[t.job];
-    const preferred=s.movementLeads?.[t.job];
-    const previous=m.done.find(d=>id(d)===id(t));
+    // A bay is shared across crews. A partially loaded truck holds its place.
+    const dock=({recebimento:1,entrega:2,expedicao_balcao:3} as Partial<Record<Job,number>>)[t.job];
+    if(dock){
+      const used=assigned.filter(d=>d.job===t.job).reduce((sum,d)=>sum+d.minutes,0);
+      const held=Object.keys(progress).some(k=>k.startsWith(t.job+':')&&k!==id(t));
+      if(held||used>=60){waitFor(s,t,'Doca '+dock+' ocupada');return false;}
+      liftRemaining=Math.min(liftRemaining,60-used);
+    }
+    const allowed:RoleId[]=t.kanban==='pick'?['operador','almoxarife','supervisor']:roles[t.job];
+    const preferred=t.kanban==='pick'?s.equipment.find(q=>q.id===t.pickAt)?.operators[0]:s.movementLeads?.[t.job];
+    const previous=m.done.find(d=>id(d)===id(t)&&d.pickAt===t.pickAt);
     const eligible=s.employees.filter(e=>allowed.includes(e.role));
-    const options=eligible.filter(e=>onDuty(s,e)).map(e=>{
+    const options=eligible.filter(e=>onDuty(s,e)&&!e.life?.pause).map(e=>{
       const level=s.workforce?.careers[e.id]?.level??1;
       const support=allowed[0]!==e.role;
-      const used=assigned.filter(v=>v.employeeId===e.id).reduce((n,v)=>n+v.minutes,0);
-      const factor=(support?1.25:1)*(1.15-e.skill/400+e.fatigue/200-(level-1)*.07);
+      const used=occupied(e.id)+assigned.filter(v=>v.employeeId===e.id).reduce((n,v)=>n+v.minutes,0);
+      const factor=pace(e,t.job)*(support?1.25:1)*(1.15-e.skill/400+e.fatigue/200-(level-1)*.07);
       const minutes=Math.ceil(effort*factor-1e-9);
-      const priority=(previous?.employeeId===e.id?-1500:0)+(e.id===preferred?-1000:0)+(station&&station===e.station?-100:0)+allowed.indexOf(e.role)*20+used+e.fatigue/3-e.skill/10;
+      const priority=(previous?.employeeId===e.id?-1500:0)+(e.id===preferred?-1000:0)+(station&&station===e.station&&(t.job==='producao'||t.kanban==='pick')?-30:0)+allowed.indexOf(e.role)*20+used+e.fatigue/3-e.skill/10-profile(e.name).initiative/12;
       return {e,minutes,support,priority,used,factor};
     });
     const choice=options.filter(o=>o.used+o.minutes<=60&&o.minutes<=liftRemaining).sort((a,b)=>a.priority-b.priority)[0];
@@ -108,12 +141,16 @@ export function schedule(s:GameState,tasks:Task[],station?:string){
           return false;
         }
       }
-      waitFor(s,t,lift&&options.some(o=>o.used+o.minutes<=60)?'Empilhadeira ocupada':!eligible.length?'Sem funcionário compatível':!options.length?'Fora do turno':'Equipe ocupada');
+      waitFor(s,t,dock&&options.some(o=>o.used+o.minutes<=60&&o.minutes>liftRemaining)?'Doca '+dock+' ocupada':lift&&options.some(o=>o.used+o.minutes<=60)?'Empilhadeira ocupada':!eligible.length?'Sem funcionário compatível':!options.length?(eligible.some(e=>e.life?.pause)?'Pausa por exaustão':'Fora do turno'):'Equipe ocupada');
       return false;
     }
     booked.push({...t,minutes:choice.minutes,support:choice.support,...assignment(choice.e.id),name:choice.e.name});
   }
   for(const t of tasks)delete m.progress![id(t)];
+  if(Object.keys(operation).length){
+    m.operation??={};
+    for(const id of Object.keys(operation))m.operation[id]=occupied(id);
+  }
   m.done.push(...booked);
   m.waiting=m.waiting.filter(v=>!tasks.some(t=>id(v)===id(t)));
   return true;
@@ -126,11 +163,15 @@ export function finishMoves(s:GameState){
   }
   for(const e of s.employees){
     const work=activity(m).filter(t=>t.employeeId===e.id);
-    if(!work.length)continue;
-    const minutes=work.reduce((n,t)=>n+t.minutes,0);
+    // Machine attendance and all handling share a single hour per person.
+    const operation=m.operation?.[e.id]??0;
+    if(!work.length&&!operation)continue;
+    const minutes=work.reduce((n,t)=>n+t.minutes,operation);
+    const jobs=new Set(work.map(t=>t.job)).size+Number(operation>0);
+    const changes=Math.max(0,jobs-2);
     const backlog=m.waiting.filter(t=>roles[t.job].includes(e.role)&&t.since<s.hour).length;
-    const extra=Math.max(0,minutes-30)/20+Math.min(1,backlog*.25);
-    e.fatigue=Math.min(100,e.fatigue+extra);
+    const extra=Math.max(0,minutes-34)/10+changes*.95+Math.min(.6,backlog*.15);
+    e.fatigue=Math.min(100,e.fatigue+extra*80/profile(e.name).resistance);
   }
 }
 export function manifest(s:GameState,contractId:string){

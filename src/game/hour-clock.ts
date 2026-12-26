@@ -9,8 +9,12 @@ export class HourClock {
   read(now=performance.now()){
     return Math.min(1,this.fraction+(this.duration?Math.max(0,now-this.started)/this.duration:0));
   }
-  progress(hour:number){
-    return this.hour===hour?this.read():0;
+  progress(hour:number,now=performance.now()){
+    return this.hour===hour?this.read(now):0;
+  }
+  minute(hour:number,now=performance.now()){
+    // Only a committed engine tick may roll the hour or day forward.
+    return Math.min(59,Math.floor(this.progress(hour,now)*60));
   }
   hold(now=performance.now()){
     this.fraction=this.read(now);

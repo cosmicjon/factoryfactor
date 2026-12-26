@@ -1,3 +1,4 @@
+import { ItemIcon } from '../ui/ItemIcon';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 
 import {
@@ -45,7 +46,7 @@ function BlueprintCard({ bp }: { bp: ProductBlueprint }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="text-sm font-medium text-slate-100">
-            {bp.name} <span className="text-xs text-slate-400">({bp.sku})</span>
+            <ItemIcon id={bp.blueprintId} size={36} />{bp.name} <span className="text-xs text-slate-400">({bp.sku})</span>
           </h4>
           <p className="mt-0.5 text-xs text-slate-400">{bp.description}</p>
         </div>
@@ -195,7 +196,7 @@ export function ResearchPanel() {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h4 className="text-sm font-medium text-slate-100">{tech.name}</h4>
+                      <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={tech.techId} size={36} />{tech.name}</h4>
                       <p className="mt-0.5 text-xs text-slate-400">{tech.description}</p>
                     </div>
                     {done ? (
@@ -253,7 +254,7 @@ export function ResearchPanel() {
             return (
               <Card
                 key={family.familyId}
-                title={family.name}
+                title={<> <ItemIcon id={family.familyId} size={26} />{family.name}</>}
                 hint={family.description}
                 action={
                   <Badge tone={prontos === projetos.length ? 'emerald' : 'slate'}>

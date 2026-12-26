@@ -1,3 +1,4 @@
+import { ItemIcon } from '../ui/ItemIcon';
 import { useMemo, useState } from 'react';
 
 import { ITEM_MODELS, PRODUCTS, equipmentModel, toolModel } from '../../game/content';
@@ -351,7 +352,7 @@ function Classifieds() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h4 className="text-sm font-medium text-slate-100">{model.name}</h4>
+                      <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.modelId} size={36} />{model.name}</h4>
                       <p className="text-xs text-slate-400">
                         {mine ? 'Seu anúncio' : listing.sellerCompany}
                       </p>

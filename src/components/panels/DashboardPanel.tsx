@@ -1,3 +1,4 @@
+import {scheduleOf,outlook} from '../../game/closing'
 import {needsDispatch,contractStock} from '../../game/finished-goods';
 import { dateLabel, shortDate } from '../../game/calendar';
 import { equipmentModel } from '../../game/content';
@@ -9,7 +10,7 @@ import {
   clockLabel,
   dailyOutputEstimate,
   dayOf,
-  dre,
+
   finishedTotal,
   formatInt,
   formatMoney,
@@ -41,7 +42,7 @@ function HistoryChart({ history, field, label, color }: {
           <div
             key={snapshot.day}
             className="group relative flex-1"
-            title={`Dia ${snapshot.day}: ${
+            title={`${shortDate(snapshot.day)}: ${
               field === 'revenue' ? formatMoney(snapshot[field]) : `${snapshot[field].toFixed(0)} un.`
             }`}
           >
@@ -53,7 +54,7 @@ function HistoryChart({ history, field, label, color }: {
         ))}
       </div>
       <p className="mt-1.5 text-xs text-slate-500">
-        {label} · dias {history[0].day} a {history[history.length - 1].day} · máximo{' '}
+        {label} · {shortDate(history[0].day)} a {shortDate(history[history.length - 1].day)} · máximo{' '}
         {field === 'revenue' ? formatMoney(max) : `${max.toFixed(0)} un.`}
       </p>
     </div>
@@ -64,7 +65,7 @@ export function DashboardPanel() {
   const { state, setView } = useGame();
   const indicators = kpis(state);
   const today = dayOf(state.hour);
-  const week = dre(state, 7);
+
   const history = state.history.slice(-14);
   const company = valuation(state);
   const divida = totalDebt(state);
@@ -105,6 +106,13 @@ export function DashboardPanel() {
       tone: state.cash >= loan.installment ? 'sky' : 'rose',
     });
   }
+  const plan=outlook(state)
+  for(const r of scheduleOf(state))upcoming.push({
+   at:(r.date-1)*24,when:shortDate(r.date)+' · 00h',
+   what:r.names.join(' · ')+' · '+formatMoney(r.income-r.expenses),
+   tone:state.cash+r.income<r.expenses?'rose':'sky'
+  })
+  for(const r of state.receivables)upcoming.push({at:(r.dueDay-1)*24,when:shortDate(r.dueDay),what:'Consignação · '+r.client+' · '+formatMoney(r.amount),tone:'emerald'})
   upcoming.sort((a, b) => a.at - b.at);
 
   // As pendências saem da mesma fonte da caixa de entrada: antes esta tela
@@ -115,10 +123,10 @@ export function DashboardPanel() {
   return (
     <div>
       <PageTitle
-        title="📋 Dashboard"
+        title="Visão geral"
         subtitle={`${dateLabel(today)}, ${clockLabel(state.hour)} — ${
           isDayShift(state.hour) ? 'horário de trabalho' : 'fora do expediente'
-        }. Dia ${today} de operação.`}
+        }.`}
       />
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -138,10 +146,10 @@ export function DashboardPanel() {
           sub={`vendidas ${state.today.sold.toFixed(0)}`}
         />
         <Stat
-          label="Sobrou nos últimos 7 dias"
-          value={formatMoney(week.result)}
-          sub="vendas menos custos"
-          tone={week.result >= 0 ? 'good' : 'bad'}
+          label={'Fechamento · '+shortDate(plan.next.date)}
+          value={formatMoney(plan.next.income-plan.next.expenses)}
+          sub={'Caixa projetado '+formatMoney(state.cash+plan.next.income-plan.next.expenses)}
+          tone={plan.lowest<0?'bad':'default'}
         />
       </div>
 
@@ -183,7 +191,7 @@ export function DashboardPanel() {
           )}
         </Card>
 
-        <Card title="Já marcado na agenda" hint="Entregas combinadas, pedidos a caminho e máquinas voltando da oficina.">
+        <Card title="Agenda" hint="Fechamentos, entregas e compromissos por data.">
           {upcoming.length === 0 ? (
             <Empty>Nada agendado.</Empty>
           ) : (
@@ -206,8 +214,8 @@ export function DashboardPanel() {
         <Card title="Peças por dia" hint="O que saiu da linha em cada dia já fechado.">
           <HistoryChart history={history} field="produced" label="Peças produzidas" color="bg-sky-500" />
         </Card>
-        <Card title="Dinheiro que entrou por dia" hint="Só o que foi recebido em cada dia fechado.">
-          <HistoryChart history={history} field="revenue" label="Entradas" color="bg-emerald-500" />
+        <Card title="Receita por dia" hint="Inclui vendas ainda a receber.">
+          <HistoryChart history={history} field="revenue" label="Receita" color="bg-emerald-500" />
         </Card>
       </div>
 
