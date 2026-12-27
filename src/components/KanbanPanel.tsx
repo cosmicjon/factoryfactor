@@ -24,7 +24,7 @@ const description = {
   ordens: 'Separa os insumos das ordens abertas, até o limite das estantes.',
   minmax: 'Repõe até o máximo quando um material atinge o mínimo da sua parcela.',
   turno:
-    'Abastece uma vez por estante para o turno até as 18h. Se faltar espaço, a equipe busca o restante no estoque central.',
+    'Abastece uma vez por estante até o fim do turno da equipe. Se faltar espaço, a equipe busca o restante no estoque central.',
 };
 const fmt = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 export function KanbanPanel() {

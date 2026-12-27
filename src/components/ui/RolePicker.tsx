@@ -14,7 +14,7 @@ export function RolePicker({ label, value, onSelect, onClear }: Props) {
   function option(id: RoleId | '', name: string) {
     const selected = value === id;
     return (
-      <button key={id} type="button" aria-pressed={selected}
+      <button key={id} data-notice={id||undefined} type="button" aria-pressed={selected}
         onClick={() => id ? onSelect(id) : onClear?.()}
         className="relative flex min-w-0 touch-manipulation flex-col items-center justify-start gap-1 rounded-lg border border-slate-600 bg-slate-900 p-1.5 text-center text-xs leading-tight text-slate-200 hover:border-sky-400 aria-pressed:border-sky-400 aria-pressed:bg-sky-950 aria-pressed:text-sky-100 focus-visible:ring-2 focus-visible:ring-white">
           <Check aria-hidden size={16} className={`absolute right-1 top-1 rounded-full bg-sky-400 p-0.5 text-slate-950 ${selected ? '' : 'invisible'}`} />

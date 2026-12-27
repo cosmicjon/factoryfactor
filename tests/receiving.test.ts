@@ -11,7 +11,7 @@ const cargo={key:'x',label:'Papel',qty:300};
 assert(schedule(s,[{...cargo,job:'recebimento'}]));
 assert(schedule(s,[{...cargo,job:'producao',key:'p',qty:3}]));
 const base:Flow={id:'r',kind:'recebimento',taskKey:'x',employeeId:'a',label:'Papel',itemId:'x',qty:300,unit:'kg',from:[-26,3],to:[-21,-3],color:'#fff'};
-const rows=sceneSchedule(s,[base,{...base,kind:'producao',taskKey:'p',employeeId:'b'},{...base,taskKey:'y',employeeId:'b'}]);
+const rows=sceneSchedule(s,[base,{...base,kind:'producao',taskKey:'p',employeeId:'b',from:[-6,4],to:[-7.2,-2]},{...base,taskKey:'y',employeeId:'b'}]);
 assert.equal(rows[0].delay,rows[1].delay);
 assert(rows[0].duration>rows[1].duration);
 assert(rows[2].delay>=rows[0].duration);

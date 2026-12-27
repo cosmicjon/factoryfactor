@@ -1,4 +1,6 @@
-import { regularHours, scheduled } from './schedule';
+import {losses} from './licensing'
+import {clockTime} from './calendar'
+import { regularHours, scheduled,machineWindow,machineHours } from './schedule';
 import {storageAreas,storageProblem} from './warehouse'
 import {effective} from './attributes'
 import {needsDispatch} from './finished-goods';
@@ -46,8 +48,7 @@ export const isDayShift = (hour: number): boolean => {
   return h >= SHIFT_START && h < SHIFT_END;
 };
 export const shiftLabel = (hour: number): string => (isDayShift(hour) ? 'Dia' : 'Noite');
-export const clockLabel = (hour: number): string =>
-  `${String(hourOfDay(hour)).padStart(2, '0')}:00`;
+export const clockLabel = (hour:number)=>clockTime(hour);
 
 // ------------------------------------------------------------------ Pesquisa
 
@@ -94,7 +95,7 @@ export const averageMorale = (state: GameState): number =>
 
 /** Supervisor coordena até 6 pessoas; acima disso o ganho satura. */
 export const supervisorFactor = (state: GameState): number => {
-  const supervisors = state.employees.filter(e=>scheduled(e,state.hour)&&e.role==='supervisor'&&!e.life?.pause&&!e.life?.training&&isDayShift(state.hour)).length;
+  const supervisors = state.employees.filter(e=>scheduled(e,state.hour)&&e.role==='supervisor'&&!e.life?.pause&&!e.life?.training).length;
   if (supervisors === 0) return 1;
   const covered = Math.min(state.employees.length, supervisors * 6);
   const share = state.employees.length === 0 ? 0 : covered / state.employees.length;
@@ -248,8 +249,7 @@ export function equipmentReport(state: GameState, eq: Equipment): EquipmentRepor
 /** Máquina ligada e dentro do turno escolhido — é o que de fato produz nesta hora. */
 export const isRunningNow = (state: GameState, eq: Equipment): boolean =>
   eq.status === 'operando' &&
-  !state.employees.some(e => eq.operators.includes(e.id) && !scheduled(e,state.hour)) &&
-  (isDayShift(state.hour) || eq.nightShift || overtimeActive(state, eq));
+  machineWindow(state,eq,state.hour,overtimeActive(state,eq));
 
 /** Capacidade somada das máquinas que estão produzindo neste momento. */
 export const plantCapacity = (state: GameState): number =>
@@ -270,7 +270,7 @@ export const shiftCapacity = (state: GameState): number =>
 export function theoreticalDailyOutput(state: GameState): number {
   return state.equipment.reduce((sum, e) => {
     if (e.status === 'quebrado') return sum;
-    const hours = e.nightShift ? HOURS_PER_DAY : SHIFT_HOURS;
+    const hours = machineHours(state,e,state.hour,state.hour+24);
     return sum + equipmentReport(state, e).capacity * hours;
   }, 0);
 }
@@ -328,7 +328,7 @@ export const finishedTotal = (state: GameState): number =>
   Object.values(state.finishedGoods).reduce((s, q) => s + q, 0);
 
 export function availableCash(state:GameState):number {
-  return state.cash - (state.escrow?.entries ?? []).reduce((n,e)=>n+e.cash,0);
+  return state.cash;
 }
 
 export const storageUsed=(s:GameState)=>storageAreas(s).used
@@ -364,7 +364,7 @@ export const activeProducts = (state: GameState): Product[] =>
 
 /** Custo de material por unidade, já com economia de P&D. */
 export function unitMaterialCost(state: GameState, product: Product): number {
-  const saving = 1 - techEffects(state).materialSaving;
+  const saving = (1 - techEffects(state).materialSaving)*(1+losses(state).scrap);
   return product.bom.reduce((sum, line) => {
     const held = stockLine(state, line.itemId);
     const cost = held && held.qty > 0 ? held.avgCost : itemModel(line.itemId).unitCost;
@@ -374,7 +374,7 @@ export function unitMaterialCost(state: GameState, product: Product): number {
 
 /** Quantas unidades o estoque atual comporta para este produto. */
 export function buildableUnits(state: GameState, product: Product): number {
-  const saving = 1 - techEffects(state).materialSaving;
+  const saving = (1 - techEffects(state).materialSaving)*(1+losses(state).scrap);
   let limit = Infinity;
   for (const line of product.bom) {
     const need = line.qty * saving;
@@ -451,10 +451,10 @@ const CATEGORY_LABELS: Record<LedgerCategory, string> = {
   cmv: 'Material usado nas peças',
   salario: 'Folha de pagamento',
   manutencao: 'Manutenção',
-  energia: 'Energia elétrica',
+  energia:'Conta de luz', agua:'Conta de água',
   frete: 'Fretes',
   armazenagem: 'Armazenagem',
-  taxas:'Taxas e encargos',sucata:'Gestão de sucata',
+  taxas:'Taxas e encargos',sucata:'Sobras e descartes',
   investimento: 'Investimentos e aportes',
   multa: 'Multas contratuais',
   marketing: 'Marketing',

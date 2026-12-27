@@ -1,0 +1,32 @@
+.ff-career{margin:12px 0 18px;border:1px solid #406274;background:#153341;color:#edf6fa;border-radius:12px;padding:14px;font-size:14px;line-height:1.4;font-variant-numeric:tabular-nums}
+.ff-career summary,.ff-badge,.ff-progress,.ff-past{display:flex;align-items:center;gap:12px}
+.ff-career summary{cursor:pointer;font-weight:700;list-style:none}
+.ff-career summary::-webkit-details-marker{display:none}
+.ff-career summary:after{content:'⌄';font-size:19px}
+.ff-career[open] summary:after{transform:rotate(180deg)}
+.ff-career summary>b{margin-left:auto}
+.ff-career summary>b,.ff-career summary svg{color:#f5bc58}
+.ff-career small{display:block;color:#b5ccd6;font-size:12px;font-weight:400;margin-top:3px}
+.ff-track{height:4px;background:#365362;border-radius:8px;margin:12px 0}
+.ff-track i{display:block;height:100%;background:#f5bc58;border-radius:8px}
+.ff-tabs{display:flex;gap:5px;margin:12px 0}
+.ff-career button,.ff-career select{display:flex;align-items:center;justify-content:center;gap:5px;color:#e0f1fa;background:#1e4455;border:1px solid #436777;border-radius:8px;padding:9px 4px;flex:1;font-size:13px;min-height:42px;font-weight:600}
+.ff-career select{width:100%;margin:6px 0 12px}
+.ff-career button[aria-pressed=true]{background:#efb457;color:#102c3b}
+.ff-career button:disabled{opacity:.52}
+.ff-badge,.ff-past,.ff-day{border-top:1px solid #365262;padding:12px 0}
+.ff-badge>div{flex:1}
+.ff-badge svg,.ff-progress{color:#b3ccdc}
+.ff-badge[data-earned=true] svg,.ff-badge em{color:#6be3be}
+.ff-badge em{font-size:12px;font-style:normal}
+.ff-progress{font-size:12px;margin-top:6px}
+.ff-progress progress{flex:1;min-width:0;width:0;height:7px;accent-color:#43cbb9}
+.ff-result-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.ff-result-grid span{font-size:12px;color:#b5ccd6}
+.ff-result-grid strong{display:block;font-size:15px;color:white;overflow-wrap:anywhere}
+.ff-day{display:grid;grid-template-columns:1fr .6fr 1.4fr;text-align:right;font-size:12px;padding:9px 0}
+.ff-day>:first-child{text-align:left}
+.ff-past{justify-content:space-between}
+.ff-career .ff-more{width:100%}
+.ff-career .ff-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}
+.ff-career label{display:block;margin-top:12px}

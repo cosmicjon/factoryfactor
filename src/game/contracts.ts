@@ -1,3 +1,5 @@
+import {machineHours} from './schedule'
+import {shortDate} from './calendar'
 import {inTransit,needsDispatch} from './finished-goods';
 // Contratos: catálogo de tipos, geração das propostas e a conta da negociação.
 //
@@ -407,15 +409,14 @@ export function generateProposals(state: GameState): void {
 export function contractDailyCapacity(state:GameState):number {
   return state.equipment.filter(e=>e.status==='operando').reduce((n,e)=>{
     const r=equipmentReport(state,e);
-    return n+(r.blocker?0:r.capacity*(e.nightShift?24:10));
+    return n+(r.blocker?0:r.capacity*machineHours(state,e,state.hour,state.hour+24));
   },0);
 }
-const dayHoursThrough=(hour:number)=>Math.floor(hour/24)*10+clamp(hour%24-7,0,10);
 function reservedWorkUntil(state:GameState,day:number):number {
   const end=Math.max(state.hour,(day-1)*24);
   return state.equipment.filter(e=>e.status==='operando').reduce((n,e)=>{
     const r=equipmentReport(state,e);
-    const hours=e.nightShift?end-state.hour:dayHoursThrough(end)-dayHoursThrough(state.hour);
+    const hours=machineHours(state,e,state.hour+1,end+1);
     return n+(r.blocker?0:r.capacity*hours);
   },0)*clamp(state.strategy.contractShare,0,1);
 }
@@ -503,7 +504,7 @@ export function proposalFit(state:GameState,contract:Contract):ProposalFit {
   else if(productionBlocked)blockingReason=state.workforce?.mode==='ordens'
     ?'As ordens abertas e o estoque não cobrem as entregas. Abra ordens para as peças que faltam ou ative a produção automática.'
     :'Ative a produção dos produtos que faltam para cobrir as entregas.';
-  else if(impossible)blockingReason=`Falta capacidade reservada até o dia ${bottleneckDay}, considerando estoque, turnos e contratos assinados. Reduza o volume, aumente o prazo ou a reserva em Vendas.`;
+  else if(bottleneckDay!==null)blockingReason=`Falta capacidade reservada até ${shortDate(bottleneckDay)}, considerando estoque, turnos e contratos assinados. Reduza o volume, aumente o prazo ou a reserva em Vendas.`;
   const warnings:string[]=[];
   if(qualityOk<0)warnings.push(`Acabamento projetado dos lotes ${projectedQuality.toFixed(0)}; exigido ${contract.qualityRequired}. Há risco de desconto no pagamento.`);
   if(marginPerUnit<=0)warnings.push('O preço não cobre o material da peça.');

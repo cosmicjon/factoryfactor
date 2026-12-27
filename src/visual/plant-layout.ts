@@ -7,7 +7,7 @@ import { legacyRacks, RACK_STREETS } from '../game/storage-expansion';
 
 export type LayoutPoint = [number, number];
 export const RACK_STREET_X = [-7.2,-2.4,2.4,7.2];
-export interface PalletRack { id:string; street:number; point:LayoutPoint; bays:LayoutPoint[] }
+export interface PalletRack { lot?:string; id:string; street:number; point:LayoutPoint; bays:LayoutPoint[] }
 export interface PlantArea {
   id: string;
   name: string;
@@ -37,7 +37,7 @@ export function plantAreas(state: GameState): PlantArea[] {
     const south = inherited?6:productionSlotPoint(firstSlot)[1] + 2.5;
     const area: PlantArea = {
       id: unit.id, name: model.name, firstSlot, slots: model.machineSlots,
-      firstEquipment: equipment, equipmentCount: Math.max(0, Math.min(model.machineSlots, state.equipment.length - equipment)),
+      firstEquipment: equipment, equipmentCount: state.equipment.filter((_,i)=>{const bay=state.slotOrder?.[i]??i;return bay>=equipment&&bay<equipment+model.machineSlots}).length,
       north, south, center: [0, (north + south) / 2],
     };
     row += rows;
@@ -89,13 +89,13 @@ export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): 
   const researchX = -23 + researchWidth / 2;
   const researchZ = warehouseNorth - 3.5;
   const researchNorth = researchZ - (researchRows - 1) * 4.5 - 2.25;
-  const palletRacks=Array.from({length:legacyRacks(state)},(_,index)=>{
+  const palletRacks:PalletRack[]=Array.from({length:legacyRacks(state)},(_,index)=>{
     const street=index%RACK_STREETS,x=RACK_STREET_X[street],front=productionNorth-3.4-Math.floor(index/RACK_STREETS)*6;
     return {id:`rack-${index+1}`,street:street+1,point:[x,front-1.2] as LayoutPoint,bays:[[x,front],[x,front-2.4]] as LayoutPoint[]};
   });
   palletRacks.unshift(...inside(state,'rack').map((c,i)=>{
     const [x,z]=point(c)
-    return {id:'rack-'+(i+1),street:c.i%3+1,point:[x,z] as LayoutPoint,bays:[[x,z+1.2],[x,z-1.2]] as LayoutPoint[]}
+    return {lot:c.lot,id:'rack-'+(i+1),street:c.i%3+1,point:[x,z] as LayoutPoint,bays:[[x,z+1.2],[x,z-1.2]] as LayoutPoint[]}
   }))
   palletRacks.forEach((r,i)=>r.id='rack-'+(i+1))
   const racksNorth=Math.min(...palletRacks.flatMap(rack=>rack.bays.map(p=>p[1])))-2.5;
@@ -106,7 +106,7 @@ export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): 
   const north = Math.min(capacityNorth, warehouseNorth - 1.5, researchNorth - 1.5, productionNorth - 4.5,racksNorth);
   for(const c of extras(state,'rack')){
     const [x,z]=point(c)
-    palletRacks.push({id:'rack-'+(palletRacks.length+1),street:c.i%4+1,point:[x,z],bays:[[x,z+1.2],[x,z-1.2]]})
+    palletRacks.push({lot:c.lot,id:'rack-'+(palletRacks.length+1),street:c.i%4+1,point:[x,z],bays:[[x,z+1.2],[x,z-1.2]]})
   }
   const south = 19;
   const area = (id: ViewId, name: string, color: string, x: number, front: number, back: number, width: number) =>
@@ -133,3 +133,14 @@ export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): 
 export function laboratoryPoint(state: GameState, index: number): LayoutPoint {
   return [-21 + (index % 3) * 3.5, floorPlan(state).researchZ - Math.floor(index / 3) * 4.5];
 }
+
+// Dimensions shared by the scene and the path planner. A 2.8 m entrance faces the aisle.
+export const offices=[-17,-3,11]
+export const officeWalls=offices.flatMap(x=>[
+ {x:x-2.25,z:8.1,w:7.5,d:.2,h:2.35},
+ {x:x+5.15,z:8.1,w:1.7,d:.2,h:2.35},
+ {x:x-6,z:12.05,w:.2,d:8.1,h:2.05},
+ {x:x+6,z:12.05,w:.2,d:8.1,h:2.05},
+ {x,z:16,w:12,d:.2,h:1.1}
+])
+export const workshop=(s:GameState):LayoutPoint=>[-24.45,floorPlan(s).researchZ]

@@ -57,8 +57,8 @@ export function routes(s:GameState,frame:Frame,overview:boolean){
    add(5,palletTransferPath(rack,dock,cross),'Lote reservado',.68,.84);
    add(6,[...dockExitPath(2,dock,cross),[31,20]],'Expedição de contrato',.84,1);
    add(7,dockExitPath(3,counter,cross),'Venda e saída de balcão',.68,.95);
-   for(const [i,p] of ([[m[0],m[1]+1.65],[-20,3.8],[-7,3.8],[-2,6],[8,12],[-21,plan.researchZ+1.4]] as Point[]).entries())
-     add(8,[[-23,16],[-23,7],[p[0],7],p],['Operador','Almoxarife','Manutenção','Supervisor','Comercial','Pesquisa'][i],0,.24,true);
+   for(const [i,p] of ([[m[0],m[1]+1.65],[-20,3.8],[-24.45,plan.researchZ+1.4],[-2,6],[8,12],[-21,plan.researchZ+1.4]] as Point[]).entries())
+     add(8,[[-24.5,16],[-24.5,7],[p[0],7],p],['Operador','Almoxarife','Manutenção','Supervisor','Comercial','Pesquisa'][i],0,.24,true);
    add(8,[[-20,3.8],parking],'Acesso à empilhadeira',.1,.12,true);
  }else{
    const replay=withApproaches(sceneSchedule(s,frame.flows),s);
@@ -71,8 +71,8 @@ export function routes(s:GameState,frame:Frame,overview:boolean){
      }else if(f.kind==='material')feed(f.from,f.to,name,t,d,f.waypoints);
      else if(f.kind==='producao'){
        if(fabrication)make(f.from,f.label,t-fabrication,fabrication);
-       store(f.from,f.to,name,t,d,f.waypoints?.slice(2));
-     }else add(f.kind==='reserva'?5:f.kind==='entrega'?6:7,f.waypoints??[f.from,f.to],name,t,t+d);
+       if(f.plannedRoute)add(4,f.plannedRoute,name,t,t+d);else store(f.from,f.to,name,t,d,f.waypoints?.slice(2));
+     }else add(f.kind==='reserva'?5:f.kind==='entrega'?6:7,f.plannedRoute??f.waypoints??[f.from,f.to],name,t,t+d);
    }
    const tracks:ReturnType<typeof itinerary>[]=[];
    s.employees.forEach((e,i)=>{

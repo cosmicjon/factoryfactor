@@ -1,4 +1,6 @@
+import {staffedShift} from '../game/schedule'
 import { gameDate } from '../game/calendar';
+import {storageAreas} from '../game/warehouse'
 import { totalDebt } from '../game/finance';
 import { QUIT_THRESHOLD } from '../game/morale';
 import { reputationTier } from '../game/reputation';
@@ -9,13 +11,12 @@ import {
   finishedTotal,
   formatInt,
   formatMoney,
-  isDayShift,
+
   isRunningNow,
   nominalCapacity,
   plantCapacity,
   plantQuality,
-  storageCapacity,
-  storageUsed,
+
 } from '../game/selectors';
 import { Bar, Row } from './ui/kit';
 
@@ -27,8 +28,7 @@ export function StatusPanel() {
   const nominal = Math.max(nominalCapacity(state), 0.001);
   const quality = plantQuality(state);
   const morale = averageMorale(state);
-  const used = storageUsed(state);
-  const total = storageCapacity(state);
+  const {positions:{occupied:used,slots:total}}=storageAreas(state);
   const inTransit = state.shipments.filter((s) => s.status === 'em_transito').length;
   const tired = state.employees.filter((e) => Math.max(e.fatigue,e.life?.mental??0) > 60).length;
   const insatisfeitos = state.employees.filter((e) => e.morale < QUIT_THRESHOLD).length;
@@ -49,7 +49,7 @@ export function StatusPanel() {
           tone="blue"
         />
         <Bar
-          label="Espaço no galpão"
+          label="Posições ocupadas · porta-paletes"
           value={used}
           max={total}
           display={`${formatInt(used)} / ${formatInt(total)}`}
@@ -72,7 +72,7 @@ export function StatusPanel() {
         <Row
           label="Máquinas"
           value={`${running} de ${state.equipment.length} rodando`}
-          hint={isDayShift(state.hour) ? 'horário de trabalho' : 'fora do expediente'}
+          hint={staffedShift(state) ? 'horário de trabalho' : 'fora do expediente'}
         />
         <Row label="Equipe" value={`${state.employees.length} pessoa(s)`} />
         <Row

@@ -1,5 +1,5 @@
 import {adjustPay,promotedPay} from './retention'
-import { scheduled } from './schedule';
+import { scheduled,commercial,shifts,type Shift } from './schedule';
 import {ensure,remember} from './attributes'
 import type { GameState, Equipment, RoleId } from './types';
 import { ROLE_MODELS } from './content';
@@ -19,9 +19,9 @@ export function requestOvertime(s:GameState):boolean {
  const w=workforce(s),day=Math.floor(s.hour/24)+1;
  for(const q of w.overtime)if(q.day<day&&q.status==='pendente')q.status='expirada';
  if(s.hour%24!==17||!openOrders(s).length||w.overtime.some(q=>q.day===day))return false;
- const machines=s.equipment.filter(e=>e.status==='operando'&&!e.nightShift&&s.employees.some(p=>scheduled(p,s.hour)&&p.role==='operador'&&p.station===e.id));
+ const machines=s.equipment.filter(e=>e.status==='operando'&&!e.nightShift&&s.employees.some(p=>commercial(p)&&scheduled(p,s.hour)&&p.role==='operador'&&p.station===e.id));
  if(!machines.length)return false;
- const ids=machines.map(e=>e.id),crew=s.employees.filter(e=>scheduled(e,s.hour)&&e.role==='operador'&&e.station&&ids.includes(e.station));
+ const ids=machines.map(e=>e.id),crew=s.employees.filter(e=>commercial(e)&&scheduled(e,s.hour)&&e.role==='operador'&&e.station&&ids.includes(e.station));
  w.overtime.push({day,requestedBy:s.employees.find(e=>scheduled(e,s.hour)&&e.role==='supervisor'&&!e.life?.pause)?.name??s.employees.find(e=>scheduled(e,s.hour)&&e.role==='gestorRH'&&!e.life?.pause)?.name??'Equipe',status:'pendente',hours:2,equipmentIds:ids,estimatedCost:crew.reduce((n,e)=>n+e.wage*1.5*2,0),actualCost:0});
  s.paused=true;return true;
 }
@@ -31,6 +31,7 @@ export type WorkforceAction =
  | {type:'SET_MANUFACTURING_MODE'; mode:'automatico'|'ordens'}
  | {type:'DECIDE_OVERTIME'; approve:boolean; hours:1|2}
  | {type:'TOGGLE_DAY_OFF'; employeeId:string; weekday:number}
+ | {type:'SET_SHIFT'; employeeId:string; shift:Shift}
  | {type:'SET_BREAK'; employeeId:string; hours:1|2}
  | {type:'CHANGE_ROLE'; employeeId:string; role:RoleId}
  | {type:'PROMOTE_EMPLOYEE'; employeeId:string};
@@ -55,6 +56,11 @@ export function applyWorkforce(s:GameState,a:WorkforceAction):string {
   const days=e.daysOff??[];
   e.daysOff=days.includes(a.weekday)?days.filter(d=>d!==a.weekday):[...days,a.weekday];
   return 'Escala atualizada.';
+ }
+ if(a.type==='SET_SHIFT'){
+  if(!Object.prototype.hasOwnProperty.call(shifts,a.shift))return 'Turno inválido.'
+  e.shift=a.shift
+  return e.name+' · '+shifts[a.shift].name
  }
  if(a.type==='SET_BREAK'){
   if(a.hours!==1&&a.hours!==2)return 'Intervalo inválido.';

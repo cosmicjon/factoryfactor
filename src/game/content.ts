@@ -14,19 +14,12 @@ import type {
   ToolModel,
 } from './types';
 
-/**
- * Dia em que o mercado entre jogadores abre.
- *
- * Entre o fim do tutorial e esta data a partida é livre e offline: a demanda
- * vem da curva sintética local, o abastecimento vem do fornecedor padrão e nada
- * depende de rede. É o intervalo em que o jogador constrói capacidade, caixa e
- * reputação antes de encarar concorrência real.
- */
-export const MULTIPLAYER_UNLOCK_DAY = 90;
-
 /** Ritmo do relógio: 1 tick de mundo = 1 hora de jogo. */
 export const HOURS_PER_DAY = 24;
-export const TICK_MS = 16000;
+export const TICK_MS = 32000;
+// Only observation mode runs at half the previous rate. Fast presets keep their timings.
+export const hourDurationMs = (speed:number) => speed === 1 ? TICK_MS : 16000 / speed;
+export const animationRate = (speed:number) => 16000 / hourDurationMs(speed);
 
 /** Jornada padrão: fora dela as máquinas só rodam com turno noturno pago. */
 export const SHIFT_START = 8;

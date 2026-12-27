@@ -1,3 +1,6 @@
+import {shortDate} from '../game/calendar'
+import {palletDemand} from '../game/warehouse'
+import {inventory,home,point} from '../game/modular'
 import {staged} from '../game/movement';
 import { floorPlan, RACK_STREET_X } from './plant-layout';
 import { RACK_LEVELS } from '../game/storage-expansion';
@@ -18,7 +21,7 @@ export function expeditionLots(state:GameState,pending:readonly PendingSale[]=[]
   for(const [i,p] of pending.entries())if(wholeUnits(p.qty))lots.push({id:p.lotId??`aguardo-${p.productId}-${p.soldAtHour}-${i}`,productId:p.productId,qty:wholeUnits(p.qty),createdHour:p.createdHour??p.soldAtHour,source:p.source??'saldo',orderId:p.orderId,quality:0,zone:'aguardo',pallets:0,packs:0});
   return lots.map(l=>{
     const pack=productPackaging(l.productId);
-    return {...l,packs:Math.ceil(l.qty/pack.unitsPerPack),pallets:Math.ceil(l.qty/(pack.unitsPerPack*pack.packsPerPallet))};
+    return {...l,packs:Math.ceil(l.qty/pack.unitsPerPack),pallets:palletDemand(l.productId,l.qty)};
   });
 }
 export interface PalletBay {point:[number,number];levels:number;rackId?:string}
@@ -32,10 +35,12 @@ export function expeditionBays(state:GameState):PalletBay[]{
   // The modular editor owns the addresses, including inherited and annex racks.
   for(const rack of plan.palletRacks)for(const point of rack.bays)
     bays.push({point,levels:RACK_LEVELS,rackId:rack.id});
+  const fixtures=inventory(state).filter(c=>c.lot===home&&!['floor','rack'].includes(c.k)).map(point);
   for(let row=0;;row++){
     const front=plan.productionNorth-3.4-row*6;if(front<plan.north+2.45)break;
     for(const zz of [front,front-2.4])if(zz>=plan.north+2.45){
       for(const xx of RACK_STREET_X){
+        if(fixtures.some(([x,z])=>Math.abs(x-xx)<3.7&&Math.abs(z-zz)<3.7))continue;
         if(!plan.palletRacks.some(r=>Math.abs(r.point[0]-xx)<1.9&&Math.abs(r.point[1]-zz)<3.4))
           bays.push({point:[xx,zz],levels:1});
       }
@@ -73,25 +78,38 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
       (area==='balcao'||area==='reservado'?Number(Boolean(b.rackId))-Number(Boolean(a.rackId)):0)||
       (a.rackId&&b.rackId?(rank.get(a.point.join(','))??0)-(rank.get(b.point.join(','))??0):0)||
       Math.hypot(a.point[0]-target[0],a.point[1]-target[1])-Math.hypot(b.point[0]-target[0],b.point[1]-target[1]));
-    return {zone,lots:selected,need:selected.reduce((n,l)=>n+l.pallets,0),capacity:0,bays:[] as PalletBay[],ordered};
+    return {zone,lots:selected,need:selected.reduce((n,l)=>n+l.pallets,0),ordered};
   }).filter(group=>group.lots.length);
-  const assign=(group:typeof groups[number])=>{
-    while(group.ordered.length){
-      const bay=group.ordered.shift()!,key=bay.point.join(',');if(claimed.has(key))continue;
-      claimed.add(key);group.bays.push(bay);group.capacity+=bay.rackId?1:bay.levels;return true;
+  // Dock staging has dedicated floor space. Each rack level is an independent
+  // address. Keep destinations in separate columns where possible.
+  const available=bays.filter(b=>b.rackId).sort((a,b)=>rank.get(a.point.join(','))!-rank.get(b.point.join(','))!)
+  const address=(b:PalletBay,level:number)=>({point:b.point,level,rackId:b.rackId})
+  const unused:ReturnType<typeof address>[]=[]
+  const plans=groups.map(group=>{
+    const stored=group.zone!=='aguardo'&&!(group.lots[0].contractId&&staged(state,group.lots[0].contractId))
+    const addresses:ReturnType<typeof address>[]=[]
+    if(stored){
+      const columns=available.splice(0,Math.ceil(group.need/RACK_LEVELS))
+      for(let level=0;level<RACK_LEVELS;level++)for(const b of columns){
+        const dest=addresses.length<group.need?addresses:unused
+        dest.push(address(b,level))
+      }
+      while(addresses.length<group.need&&unused.length)addresses.push(unused.shift()!)
     }
-    return false;
-  };
-  // Every destination keeps a bay even in overloaded legacy saves.
-  groups.forEach(assign);
-  while(claimed.size<bays.length){
-    const next=groups.filter(g=>g.capacity<g.need).sort((a,b)=>a.capacity/a.need-b.capacity/b.need)[0];
-    if(!next)break;
-    if(!assign(next))next.need=next.capacity;
+    return {group,addresses}
+  })
+  // Give each overloaded destination a floor address before distributing the rest.
+  const floor=plans.filter(p=>p.addresses.length<p.group.need)
+  while(floor.length){
+    const p=floor.shift()!
+    const b=p.group.ordered.find(b=>!b.rackId&&!claimed.has(b.point.join(',')))
+    if(!b)continue
+    claimed.add(b.point.join(','))
+    p.addresses.push(address(b,0))
+    if(p.addresses.length<p.group.need)floor.push(p)
   }
-  for(const group of groups){
+  for(const {group,addresses} of plans){
     const {zone,lots:selected}=group;
-    const addresses=Array.from({length:RACK_LEVELS},(_,level)=>group.bays.filter(b=>level<b.levels).map(({point,rackId})=>({point,level,...(rackId?{rackId}:{})}))).flat().sort((a,b)=>Number(!!b.rackId)-Number(!!a.rackId));
     let cursor=0;
     for(let i=0;i<selected.length;i++){
       const lot=selected[i];
@@ -117,4 +135,29 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
 export function palletForLot(positions:readonly PalletPosition[],zone:ExpeditionZone,productId:string,lotId?:string,contractId?:string):PalletPosition|undefined{
   return positions.find(p=>p.lot.zone===zone&&(p.overflowLots??[p.lot]).some(l=>l.productId===productId&&(!lotId||l.id===lotId)&&(!contractId||l.contractId===contractId)));
 }
-export const lotName=(lot:Pick<FinishedLot,'id'|'source'|'orderId'|'createdHour'>)=>lot.source==='mercado'?'Compra · '+lot.id:lot.source==='ordem'?`Lote ${lot.orderId}`:lot.source==='automatico'?`Automático · dia ${Math.floor(lot.createdHour/24)+1}`:'Saldo anterior';
+export const lotName=(lot:Pick<FinishedLot,'id'|'source'|'orderId'|'createdHour'>)=>lot.source==='mercado'?'Compra · '+lot.id:lot.source==='ordem'?`Lote ${lot.orderId}`:lot.source==='automatico'?`Automático · ${shortDate(Math.floor(lot.createdHour/24)+1)}`:'Saldo anterior';
+
+// The number of physical addresses depends on packaging and lot boundaries.
+// Outbound goods no longer consume production storage.
+export function rackUsage(state:GameState, positions=expeditionPallets(state)){
+  const stored=positions.filter(p=>p.lot.zone!=='aguardo' &&
+    !(p.lot.contractId && staged(state,p.lot.contractId)));
+  const slots=floorPlan(state).palletRacks.reduce((n,r)=>n+r.bays.length*RACK_LEVELS,0);
+  const occupied=stored.filter(p=>p.rackId).length;
+  const floor=stored.filter(p=>!p.rackId);
+  return {slots,occupied,free:slots-occupied,
+    units:stored.reduce((n,p)=>n+p.qty,0),
+    pallets:stored.reduce((n,p)=>n+p.pallets,0),
+    floorUnits:floor.reduce((n,p)=>n+p.qty,0),
+    floorPallets:floor.reduce((n,p)=>n+p.pallets,0)};
+}
+
+export function rackByPlant(s:GameState,positions=expeditionPallets(s)){
+  const racks=floorPlan(s).palletRacks
+  return s.properties.map(unit=>{
+    const local=racks.filter(r=>(r.lot??home)===unit.propertyId)
+    const stored=positions.filter(p=>local.some(r=>r.id===p.rackId))
+    const slots=local.reduce((n,r)=>n+r.bays.length*RACK_LEVELS,0)
+    return {unit,slots,occupied:stored.length,units:stored.reduce((n,p)=>n+p.qty,0)}
+  })
+}

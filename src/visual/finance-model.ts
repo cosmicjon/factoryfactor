@@ -1,3 +1,4 @@
+import {shortDate} from '../game/calendar'
 import type { GameState, LedgerCategory } from '../game/types';
 import { dayOf, formatMoney } from '../game/selectors';
 import { totalDebt } from '../game/finance';
@@ -16,7 +17,7 @@ export interface FinanceActivity {
 }
 const TITLES: Record<LedgerCategory, string> = {
   venda: 'Balcão', contrato: 'Contratos', insumo: 'Material', cmv: 'CMV', salario: 'Salários',
-  manutencao: 'Manutenção', energia: 'Energia', frete: 'Frete', armazenagem: 'Armazenagem',taxas:'Taxas',sucata:'Sucata',
+  manutencao: 'Manutenção', energia:'Conta de luz', agua:'Conta de água', frete: 'Frete', armazenagem: 'Armazenagem',taxas:'Taxas',sucata:'Sobras e descartes',
   investimento: 'Investimento', multa: 'Multa', marketing: 'Marketing', pesquisa: 'Pesquisa',
   aluguel: 'Aluguel', emprestimo: 'Financiamento', juros: 'Juros', aporte: 'Aporte',
   dividendo: 'Dividendos', recrutamento: 'Recrutamento', outros: 'Outros',
@@ -55,7 +56,7 @@ export function observeFinance(before: GameState | null, after: GameState): Fina
   for (const note of after.receivables) if (!knownReceivables.has(note.id)) {
     activity.receivableAdded += note.amount;
     activity.notices.push({ id: `receivable:${note.id}`, kind: 'receber', amount: note.amount, priority: 4,
-      text: `A receber ${money(note.amount)} · dia ${note.dueDay}` });
+      text: `A receber ${money(note.amount)} · ${shortDate(note.dueDay)}` });
   }
   const today = dayOf(after.hour), yesterday = dayOf(before.hour);
   for (const loan of after.loans.filter(loan => loan.status !== 'quitado')) {
@@ -72,7 +73,7 @@ export function observeFinance(before: GameState | null, after: GameState): Fina
   const knownDays = new Set(before.history.map(day => day.day));
   for (const day of after.history) if (!knownDays.has(day.day)) {
     activity.notices.push({ id: `close:${day.day}`, kind: 'resultado', amount: day.revenue - day.expenses, priority: 4,
-      text: `Dia ${day.day} · resultado ${formatMoney(day.revenue - day.expenses)}` });
+      text: `${shortDate(day.day)} · resultado ${formatMoney(day.revenue - day.expenses)}` });
   }
   activity.notices.sort((a, b) => b.priority - a.priority || Math.abs(b.amount) - Math.abs(a.amount));
   return activity;
@@ -92,7 +93,7 @@ export function financeSnapshot(state: GameState) {
     cash: state.cash, incoming, outgoing, entries: entries.length,
     receivable: state.receivables.reduce((sum, note) => sum + note.amount, 0),
     receivableCount: state.receivables.length, debt: totalDebt(state),
-    deadline: overdue.length ? `${overdue.length} financiamento(s) em atraso` : next ? `Parcela ${money(next.installment)} · dia ${next.nextPaymentDay}` : '',
+    deadline: overdue.length ? `${overdue.length} financiamento(s) em atraso` : next ? `Parcela ${money(next.installment)} · ${shortDate(next.nextPaymentDay)}` : '',
     overdue: overdue.length > 0,
   };
 }

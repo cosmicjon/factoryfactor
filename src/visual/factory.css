@@ -96,3 +96,4 @@
 .crew-bubble{position:absolute;top:0;left:0;pointer-events:none;box-sizing:border-box;padding:7px 6px;background:#fffdf6;color:#183644;text-align:center;font:600 12px/1.35 system-ui;border:1px solid #21545a55;border-radius:13px 13px 13px 3px;box-shadow:0 3px 9px #102e4033}
 .crew-bubble[data-tone=urgent]{background:#ffedcb;border-color:#c98330;color:#733716}
 .crew-bubble[data-tone=icon]{font-size:15px}
+.ff-stop{position:absolute;z-index:30;top:25%;left:50%;transform:translateX(-50%);width:min(90%,440px);background:#742c21;color:white;padding:14px;border-radius:12px;border:1px solid #ffad88;font-weight:700}

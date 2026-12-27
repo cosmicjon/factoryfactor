@@ -1,12 +1,16 @@
-import {exterior} from './exterior'
+import {roadQueue} from './yard'
+import {bottleneck} from './queue-markers'
+import {exterior,shell,annexShell} from './exterior'
 import {lotOrigin} from '../game/modular'
 import {Stride} from './stride'
-import {materialBins} from './warehouse-layout'
-import {shelves,stored,volume,capacity} from '../game/kanban'
+import {RACK_LEVELS} from '../game/storage-expansion'
+import {materialBins,shelfSlices} from './warehouse-layout'
+import {physicalKanban} from '../game/warehouse'
+import {shelves,volume,capacity} from '../game/kanban'
 import {SpeechLayer,gesture} from './employeeVisual'
 import {visibleFrom,travel,waitingAtCounter,isCounterExit,dropPhase} from './pallet-timing';
 import {ActivityCamera,activityNames,lens,type Shot} from './activity-camera';
-import {replayClock,floorObstacles,itinerary,loadRoute,tripPhase,withApproaches} from './walking';
+import {electricBay,replayClock,floorObstacles,itinerary,loadRoute,tripPhase,withApproaches} from './walking';
 import {assemblyPose,ease,supplyRoute} from './production-animation';
 import {tripCount,sceneSchedule,receivingPath,sampleReceiving,parking} from './receiving';
 import {createForkliftRig,updateForkliftRig} from './models/forklift';
@@ -16,7 +20,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameState, ViewId } from '../game/types';
-import { equipmentModel, itemModel, TICK_MS } from '../game/content';
+import { equipmentModel, itemModel, hourDurationMs, animationRate } from '../game/content';
 import { equipmentReport, isDayShift } from '../game/selectors';
 import { ROLE_COLORS, machinePoint, stockPoint, employeePlace, sectorSummary, amount, type Frame, type Point, type Flow } from './model';
 import { CanvasSceneRenderer } from './canvas-renderer';
@@ -29,7 +33,7 @@ import {bays as dockNumbers,visits,pose,spaces,stall,gateOpening} from './yard';
 import { MetricsScene } from './metrics-scene';
 import type { ChartId } from './metrics-model';
 import {plot,point,parts,inventory,home} from "../game/modular";
-import { floorPlan, plantAreas, productionSlotPoint, laboratoryPoint, RACK_STREET_X } from './plant-layout';
+import { offices,officeWalls,workshop, floorPlan, plantAreas, productionSlotPoint, laboratoryPoint, RACK_STREET_X } from './plant-layout';
 import { getCachedModel, preloadModels } from './models/loader';
 import { recolorModel } from './models/recolor';
 import { buildDockVisual, buildEnvironmentProp } from './models/world-integration';
@@ -204,6 +208,8 @@ function mergeStatic(group:THREE.Group){
  originals.forEach(o=>o.removeFromParent());for(const [m,geos]of batches){const geo=mergeGeometries(geos);geos.forEach(g=>g.dispose());if(geo){const mesh=new THREE.Mesh(geo,m);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.ownedGeometry=true;group.add(mesh);}}
 }
 export class FactoryWorld {
+ architecture=new THREE.Group();
+ annexArchitecture=new THREE.Group();
  follow=false;
  followIds?:Set<string>;
  director=new ActivityCamera();
@@ -300,6 +306,7 @@ export class FactoryWorld {
  root=new THREE.Group();fixed=new THREE.Group();dynamic=new THREE.Group();tags=new THREE.Group();cargo=new THREE.Group();
  focusedUnit='';layoutKey='';visualKey='';state:GameState|null=null;frame:Frame|null=null;labels=true;elapsed=0;lastTime=0;raf=0;resizeObserver:ResizeObserver;disposed=false;
  routeVehicles:{shipment:string;group:THREE.Group;start:THREE.Vector3;end:THREE.Vector3}[]=[];
+ private electricDistance=0;
  forkliftLayer=new THREE.Group();forklifts=new ForkliftFleetManager(this.forkliftLayer);
  arrivals:{group:THREE.Group;time:number;until?:number}[]=[];
  private priorPallets:PalletPosition[]=[];
@@ -319,13 +326,13 @@ export class FactoryWorld {
   catch{this.renderer=new CanvasSceneRenderer();this.mode='isometric';}
   host.appendChild(this.renderer.domElement);this.renderer.domElement.style.touchAction='none';
   this.controls=new OrbitControls(this.camera,this.renderer.domElement);this.controls.enableDamping=true;this.controls.dampingFactor=.09;this.controls.minPolarAngle=.12;this.controls.maxPolarAngle=Math.PI/2.35;this.controls.minZoom=.55;this.controls.maxZoom=8;this.controls.maxDistance=120;this.controls.target.set(0,0,1);this.controls.rotateSpeed=.65;this.controls.zoomSpeed=.8;
-  this.scene.add(this.root);this.root.add(this.fixed,this.dynamic,this.tags,this.cargo,this.forkliftLayer,this.metrics.root);
+  this.scene.add(this.root);this.root.add(this.architecture,this.annexArchitecture,this.fixed,this.dynamic,this.tags,this.cargo,this.forkliftLayer,this.metrics.root);
   this.hemisphere=new THREE.HemisphereLight('#f8fcff','#9aa4a0',1.65);this.scene.add(this.hemisphere);
   this.sun=new THREE.DirectionalLight('#fff4dc',2.2);this.sun.position.set(-28,48,-22);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-45,right:45,top:45,bottom:-45,near:.5,far:100});this.sun.shadow.bias=-.001;this.sun.shadow.normalBias=.035;this.sun.shadow.radius=3;this.scene.add(this.sun,this.sun.target);
   this.buildFixed();mergeStatic(this.fixed);
   // Load optimized GLBs in the background. The current procedural scene remains
   // immediately available and is rebuilt only after assets have resolved.
-  void preloadModels(['env:wall','env:pillar','dock:bay','vehicle:forklift']).then(()=>{if(!this.disposed&&this.state&&this.frame){this.layoutKey='';this.visualKey='';this.update(this.state,this.frame,this.labels);}});
+  void preloadModels(['env:wall','env:pillar','dock:bay','vehicle:forklift']).then(()=>{if(!this.disposed&&this.state&&this.frame){this.forklifts.refreshModels();this.layoutKey='';this.visualKey='';this.update(this.state,this.frame,this.labels);}});
   this.renderer.domElement.addEventListener('wheel',this.interrupt,{passive:true});
   this.renderer.domElement.addEventListener('pointermove',this.drag);
   this.renderer.domElement.addEventListener('pointerdown',this.pointerDown);this.renderer.domElement.addEventListener('pointerup',this.pointerUp);
@@ -349,6 +356,7 @@ export class FactoryWorld {
   this.camera.updateProjectionMatrix();this.controls.update();
  }
  clearFixed(){
+  clearGroup(this.architecture);clearGroup(this.annexArchitecture);
   this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();const material=o.material as THREE.MeshBasicMaterial;if(material.map){material.map.dispose();material.dispose();}}});this.fixed.clear();
   this.pickables.forEach(p=>{this.scene.remove(p);p.geometry.dispose();(p.material as THREE.Material).dispose();});this.pickables=[];
  }
@@ -389,6 +397,10 @@ export class FactoryWorld {
   for(let x=-26;x<=26;x+=2.8)box(g,x,-.135,centerZ,.027,.014,depth,'#aeb8b4');
   for(let z=north+1.4;z<19;z+=2.8)box(g,0,-.135,z,54,.014,.027,'#aeb8b4');
   exterior(g,north,box,links)
+  const lots=this.state.properties.flatMap(u=>plot(u.propertyId)??[])
+  annexShell(this.annexArchitecture,g,box,lots)
+  mergeStatic(this.annexArchitecture)
+  shell(this.architecture,north,box,links);mergeStatic(this.architecture);
   box(g,0,.05,north,54,.32,.35,NAVY);box(g,-27,.05,centerZ,.35,.32,depth,NAVY);box(g,27,.05,centerZ,.35,.32,depth,NAVY);
   // The shell encloses the whole occupied plan, including capacity reserved
   // for acquired properties, extra racks, finished goods and laboratories.
@@ -432,6 +444,7 @@ export class FactoryWorld {
   };
   const state=this.state;
   state.equipment.forEach((e,i)=>inspectBox(e.id,machinePoint(i,state),3.3,2.1));
+  shelves(state).forEach((c,i)=>inspectBox('kanban-'+i,point(c),3.6,1.6))
   const bins=materialBins(this.state)
   bins.forEach((b,i)=>inspectBox('stock-'+i,b.point,3.6,1.6))
   for(const b of bins){
@@ -461,7 +474,16 @@ export class FactoryWorld {
    for(let slot=0;slot<area.slots;slot++){const [x,z]=index===0?point(inventory(this.state).filter(c=>c.lot===home&&c.k==='bay')[slot]):productionSlotPoint(area.firstSlot+slot);for(const zz of [z-1.35,z+1.35])box(g,x,.045,zz,3.8,.02,.06,'#e3b84b');for(const xx of [x-1.9,x+1.9])box(g,xx,.045,z,.06,.02,2.7,'#e3b84b');}
   }
   // Offices are work areas, not extra purchased machines or fictitious staff.
-  for(const [x,w] of [[-17,12],[-3,12],[11,12]]){partition(g,x-1.3,8.1,w-2.6,.20,1.53);partition(g,x-w/2,10.0,.20,3.75,1.18);}
+  for(const {x,z,w,d,h} of officeWalls)partition(g,x,z,w,d,h)
+  for(const [i,x] of offices.entries()){
+   const trim=['#776497','#367f76','#b26940'][i]
+   for(const dx of [1.5,4.3])box(g,x+dx,1.14,8.1,.1,2.28,.29,trim)
+   box(g,x+2.9,2.31,8.1,2.92,.16,.29,trim)
+   for(const side of [-1,1]){
+    box(g,x-2.25,1.52,8.1+side*.111,5.9,1,.03,'#658e9a')
+    for(const dx of [-1.97,0,1.97])box(g,x-2.25+dx,1.52,8.1+side*.135,1.88,.87,.03,'#bcdadf')
+   }
+  }
   for(const x of [-12.1,2.1,16.1])cabinet(g,x,9.0,'#a4b6b6');
   desk(g,-20,10,'#88b4d5');desk(g,-3,10,'#80c4ad');desk(g,11,10,'#e9b899');
   box(g,-17,.7,14,4,.5,.85,'#79979f');box(g,-17,1.05,14.4,4,.65,.16,'#6c8993');
@@ -510,18 +532,21 @@ export class FactoryWorld {
   // Sold goods use their own colored pallet bays beside dock 3; the side aisle
   // stays clear as the queue grows into the shared expedition floor.
   // Workshop station, used by real maintenance employees only.
-  box(g,-7,1,2,2,.16,1,NAVY);for(const x of [-7.7,-6.3])box(g,x,.5,2,.12,1,.7,NAVY);box(g,-7,1.7,1.6,2,1.2,.12,'#7e9ca6');
-  for(let i=0;i<6;i++)box(g,-7.75+i*.3,1.7,1.69,.08,.5,.08,'#d4e0e3');
+  const [wx,wz]=workshop(this.state)
+  box(g,wx,1,wz,2,.16,1,NAVY);for(const x of [wx-.7,wx+.7])box(g,x,.5,wz,.12,1,.7,NAVY);box(g,wx,1.7,wz-.4,2,1.2,.12,'#7e9ca6')
+  floorLabel(g,'Manutenção',wx,wz+2,2.8,'#a05d37')
+  for(let i=0;i<6;i++)box(g,wx-.75+i*.3,1.7,wz-.31,.08,.5,.08,'#d4e0e3');
  }
  update(s:GameState,f:Frame,labels:boolean){
 
   this.metrics.update(s,f);
-  const key=JSON.stringify([f.focus,s.counterQuotes,s.hour,s.equipment,s.employees,s.stock,s.vehicles,s.shipments,s.finishedGoods,s.finishedLots,s.laboratories,s.research,s.cash,s.candidates,s.contracts,s.activeCampaigns,s.activeMarkets,s.activeInitiatives,s.properties,s.slotOrder,s.modules,s.storageExpansion,f.pendingSales,f.dispatchOpen,labels]);
+  const key=JSON.stringify([f.focus,s.counterQuotes,s.hour,s.equipment,s.employees,s.stock,s.vehicles,s.shipments,s.finishedGoods,s.finishedLots,s.laboratories,s.research,s.cash,s.candidates,s.contracts,s.activeCampaigns,s.activeMarkets,s.activeInitiatives,s.properties,s.slotOrder,s.modules,s.storageExpansion,s.kanban,s.movement?.staged,s.movement?.waiting,f.pendingSales,f.dispatchOpen,labels]);
   if(key===this.visualKey){this.state=s;this.frame=f;this.labels=labels;this.tags.visible=labels;return;}this.visualKey=key;
   const oldActors=new Map(this.actors.map(a=>[this.state?.employees[a.index]?.id,a]));
   const priorState=this.state,priorFrame=this.frame;const newHour=!this.frame||this.frame.hour!==f.hour;this.state=s;this.frame=f;this.labels=labels;
   const layout=floorPlan(s,f.pendingSales);const layoutKey=JSON.stringify([s.equipment.map(e=>e.id),s.properties,s.slotOrder,s.modules,layout.north,layout.rackCount,layout.researchZ,layout.areas,layout.sectors,layout.palletRacks]);
-  if(layoutKey!==this.layoutKey){this.layoutKey=layoutKey;this.clearFixed();this.buildFixed();mergeStatic(this.fixed);this.resize();if(this.focusedUnit&&layout.areas.some(area=>area.id===this.focusedUnit))this.command(`plant:${this.focusedUnit}`);else if(!priorState)this.command('home');else{const shift=layout.centerZ-floorPlan(priorState,priorFrame?.pendingSales).centerZ;this.camera.position.z+=shift;this.controls.target.z+=shift;}}
+  const changed=layoutKey!==this.layoutKey
+  if(changed){this.layoutKey=layoutKey;this.clearFixed();this.buildFixed();mergeStatic(this.fixed);this.resize();if(this.focusedUnit&&layout.areas.some(area=>area.id===this.focusedUnit))this.command(`plant:${this.focusedUnit}`);else if(!priorState)this.command('home');else{const shift=layout.centerZ-floorPlan(priorState,priorFrame?.pendingSales).centerZ;this.camera.position.z+=shift;this.controls.target.z+=shift;}}
   // Keep the same character and limbs across ticks, even when roster order changes.
   for(const [id,actor] of oldActors){
     const i=s.employees.findIndex(e=>e.id===id);
@@ -544,10 +569,19 @@ export class FactoryWorld {
       });
     }
   }
-  for(const d of Object.values(DOCKS)){const tag=label(this.tags,d.label,d.point[0],3.3,d.point[1],'#f4f8fa',d.number===1?'#8a662b':d.number===2?'#355e90':'#8a623a');tag.userData.detail=false;tag.userData.dock=true;}
+  for(const d of Object.values(DOCKS)){
+    const delay=bottleneck(s,d.number);
+    const title=delay?`D${d.number} · ${delay.short} · ${delay.age}h`:d.label;
+    const tag=label(this.tags,title,d.point[0],3.3,d.point[1],'#f4f8fa',delay?(delay.age>=2?'#bc3d22':'#be760a'):d.color);
+    tag.userData.detail=false;tag.userData.dock=true;tag.userData.queue=!!delay;
+  }
+  const stalled=bottleneck(s,0);
+  if(stalled){
+    const tag=label(this.tags,'Produção · '+stalled.short+' · '+stalled.age+'h',0,4.5,3,'#fff',stalled.age>=2?'#bc3d22':'#be760a');
+    tag.userData.detail=false;tag.userData.queue=true;
+  }
   for(const sec of layout.sectors){const tag=label(this.tags,sec.name.toUpperCase(),sec.center[0],4.9,sec.center[1]-sec.size[1]/2+.5,'#f4f8fa',sec.id==='producao'?'#11665f':'#263f50',sec.id==='producao'?10:8.4);tag.visible=labels;tag.userData.detail=false;}
   for(const area of layout.areas){if(labels){const tag=label(this.tags,`${area.name} · ${area.equipmentCount}/${area.slots} máquinas`,0,3.9,area.north+.4,'#effaf8','#29645f',9);tag.userData.detail=false;}}
-  if(labels)for(const rack of layout.palletRacks)label(this.tags,`${rack.id.replace('rack-','PP-')} · Rua ${rack.street}`,rack.point[0],frameHeight+.4,rack.point[1],'#f4f8fa','#416d88',3.5).userData.rack=true;
   s.equipment.forEach((eq,i)=>{const [x,z]=machinePoint(i,s);const model=equipmentModel(eq.modelId);const sub=new THREE.Group();sub.position.set(x,0,z);g.add(sub);
    const cell=inventory(s).filter(c=>c.k==='bay').find(c=>{const p=point(c);return p[0]===x&&p[1]===z})
    if(cell)sub.rotation.y=cell.r*Math.PI/2;
@@ -591,9 +625,9 @@ export class FactoryWorld {
   const activeIds=new Set(s.employees.map(e=>e.id));for(const id of this.positions.keys())if(!activeIds.has(id))this.positions.delete(id);
   s.employees.forEach((e,i)=>{const place=employeePlace(s,i);if(!place.working){this.positions.delete(e.id);return;}
    const old=oldActors.get(e.id);
-   const origin:Point=this.positions.get(e.id)??(priorState?[-23,16]:place.point);
+   const origin:Point=this.positions.get(e.id)??(priorState?[-24.5,16]:place.point);
    const same=old&&old.station[0]===place.point[0]&&old.station[1]===place.point[1];
-   const track=!newHour&&old&&(same||old.track.legs.some(leg=>leg.end>this.motionTime(this.elapsed)))?old.track:itinerary(s,replay,i,origin,blocks,newHour?0:this.motionTime(this.elapsed));
+   const track=!changed&&!newHour&&old&&(same||old.track.legs.some(leg=>leg.end>this.motionTime(this.elapsed)))?old.track:itinerary(s,replay,i,origin,blocks,newHour?0:this.motionTime(this.elapsed));
    if(old&&old.role===e.role){
      g.add(old.group);
      this.actors.push({...old,track,station:place.point,task:place.task,index:i});
@@ -613,42 +647,55 @@ export class FactoryWorld {
    for(const y of [0,-.1,-.2])box(paper,0,y,0,.36,.025,.05,'#405367');
    this.actors.push({stride:new Stride(),paper,stripe,group:sub,arms:parts.arms,legs:parts.legs,track,station:place.point,role:e.role,task:place.task,index:i});const tag=label(sub,`${e.name} · ${roleModelName(e.role)}${s.administration?.work.some(w=>w.hour===s.hour&&w.employee===e.id)?" · "+place.task:""}`,0,2,0);tag.userData.detail=true;tag.userData.crew=true;});
 
+  const pickedBins=physicalKanban(s);
   shelves(s).forEach((c,i)=>{
-    const [x,z]=point(c),contents=s.kanban?.bins[i]??{},load=volume(contents)
+    const [x,z]=point(c),contents=pickedBins[i],load=volume(contents)
     const body=new THREE.Group();g.add(body);body.position.set(x,0,z);body.rotation.y=c.r*Math.PI/2
-    for(let j=0;j<Math.ceil(9*load/capacity-1e-8);j++)box(body,j%3-1,.46+.8*Math.floor(j/3),0,.84,.42,.8,'#d3a76d')
-    label(body,'Kanban · '+Math.round(load/capacity*100)+'%',0,2.85,0,'#fff','#126c64',3.4)
+    const lines=Object.entries(contents).map(([itemId,qty])=>({itemId,qty,volume:itemModel(itemId).volume}))
+    for(const {cell:j,bottom,height,itemId} of shelfSlices(lines,capacity,9)){
+      box(body,j%3-1,.25+.8*Math.floor(j/3)+.52*(bottom+height/2),0,.84,.52*height,.8,itemId==='aco-1020'?'#819bab':'#d3a76d')
+    }
+    label(body,'Kanban · '+amount(load)+'/'+capacity+' pts',0,2.85,0,'#fff','#126c64',3.4)
   })
   this.arrivals=[];
   // Each bin is an explicitly aggregated lot; its count/height scales with stock.
   materialBins(s).forEach((b,i)=>{
    const [x,z]=b.point
-   const n=Math.min(12,Math.ceil(12*b.used/b.capacity))
+   const lines=b.contents.map(l=>({...l,volume:itemModel(l.itemId).volume}))
    const title=b.cell?.k==='locker'?'Armário':'M'+(i+1)
    if(labels)label(this.tags,title+' · '+amount(b.used)+' / '+amount(b.capacity)+' pts',x,3.8,z,'#263f50',b.used>b.capacity+1e-8?'#ffc7b8':'#fff3d8',7)
    if(b.cell?.k==='locker')return
-   let offset=0
-   for(const line of b.contents){
-   const item=itemModel(line.itemId),central=line.qty
-   const count=Math.min(12-offset,Math.ceil(n*line.qty*item.volume/b.used))
-   const incoming=replay.filter(e=>e.flow.kind==='recebimento'&&e.flow.itemId===line.itemId&&!e.partial&&e.flow.to[0]===x&&e.flow.to[1]===z).reverse();
-   for(let j=0;j<count;j++){const bin=new THREE.Group();g.add(bin);
-    const unitSize=central/count;
-    let threshold=central;
+   for(const {cell:k,bottom,height,itemId,offset} of shelfSlices(lines,b.capacity,12)){
+    const item=itemModel(itemId);
+    const bin=new THREE.Group();g.add(bin);
+    const xx=x-1.1+(k%3)*1.1,zz=z+(Math.floor(k/3)%2)*.6-.3;
+    bin.position.set(xx,.41+Math.floor(k/6)*1.2+.85*bottom,zz);
+    bin.scale.y=height;
+    box(bin,0,.41,0,.92,.82,.5,itemId==='aco-1020'?'#819bab':item.category==='suprimento'?'#7fa999':'#c39b67');
+    if(itemId==='aco-1020'){
+      for(let j=0;j<3;j++)box(bin,0,.16+j*.24,.26,.89,.02,.02,'#c2d1d7');
+    }else{
+      box(bin,0,.83,0,.10,.02,.51,'#e2cba3');
+      box(bin,0,.47,.255,.22,.14,.025,'#f1eddb');
+    }
+    const incoming=replay.filter(e=>e.flow.kind==='recebimento'&&e.flow.itemId===itemId&&!e.partial&&e.flow.to[0]===x&&e.flow.to[1]===z).reverse();
+    let threshold=b.contents.find(l=>l.itemId===itemId)!.qty;
     for(const entry of incoming){
       threshold-=entry.flow.qty;
-      if(j*unitSize<threshold)break;
+      if(offset+1e-8<threshold)break;
       const trips=tripCount(entry.flow,entry.partial);
-      const trip=Math.min(trips-1,Math.floor((j*unitSize-threshold)*trips/entry.flow.qty));
+      const trip=Math.min(trips-1,Math.floor((offset+1e-8-threshold)*trips/entry.flow.qty));
       const fraction=trips===1 ? .75 : .12+(.81*trip+.63)/trips;
       this.arrivals.push({group:bin,time:entry.delay+fraction*entry.duration});
       break;
     }
-    const k=offset+j,xx=x-1.1+(k%3)*1.1,zz=z+(Math.floor(k/3)%2)*.6-.3,y=.77+Math.floor(k/6)*1.25;box(bin,xx,y,zz,.92,.69,.5,line.itemId==='aco-1020'?'#819bab':item.category==='suprimento'?'#7fa999':'#c39b67');if(line.itemId==='aco-1020'){for(let k=0;k<3;k++)box(bin,xx,y-.22+k*.2,zz+.26,.89,.02,.02,'#c2d1d7');}else{box(bin,xx,y+.35,zz,.10,.022,.51,'#e2cba3');box(bin,xx,y+.07,zz+.255,.22,.14,.025,'#f1eddb');}}
-   offset+=count
    }
   });
   const pallets=expeditionPallets(s,f.pendingSales);
+  if(labels)for(const rack of layout.palletRacks){
+    const used=pallets.filter(p=>p.rackId===rack.id).length,slots=rack.bays.length*RACK_LEVELS;
+    label(this.tags,`${rack.id.replace('rack-','PP-')} · ${used}/${slots}`,rack.point[0],frameHeight+.4,rack.point[1],'#f4f8fa',used===slots?'#94501e':'#416d88',3.5).userData.rack=true;
+  }
   const palletGroup=new THREE.Group();g.add(palletGroup);
   if(newHour)this.priorPallets=priorState?expeditionPallets(priorState,priorFrame?.pendingSales):[];
   // Timed groups stay outside the merged static mesh. A pallet is at its
@@ -768,16 +815,19 @@ export class FactoryWorld {
   // The road ends outside the apron. A departing load is rendered only once.
   const transits=s.shipments.filter(sh=>sh.status==='em_transito'&&sh.arrivesAtHour>s.hour&&
     !(sh.kind==='entrega'&&sh.departedAtHour===s.hour));
-  const roadSlots={recebimento:0,entrega:0};
-  for(const sh of transits){
-   const slot=roadSlots[sh.kind]++;
-   const incoming=sh.kind==='recebimento';
-   const span=Math.max(1,sh.arrivesAtHour-sh.departedAtHour-(incoming?0:1));
-   const route=(hour:number)=>new THREE.Vector3(incoming?-49:49,0, (incoming?24: -6)+(incoming?-21:30)*Math.min(1,Math.max(0,1-(sh.arrivesAtHour-hour)/span))+(incoming?1:-1)*slot*4.8);
-   const start=route(s.hour),end=route(s.hour+1);
+  for(const incoming of [true,false]){
+   const rows=transits.filter(sh=>(sh.kind==='recebimento')===incoming).map(sh=>{
+     const span=Math.max(1,sh.arrivesAtHour-sh.departedAtHour-(incoming?0:1))
+     const at=(hour:number)=>(incoming?24:-6)+(incoming?-21:30)*Math.min(1,Math.max(0,1-(sh.arrivesAtHour-hour)/span))
+     return {id:sh.id,start:at(s.hour),end:at(s.hour+1),sh}
+   })
+   for(const row of roadQueue(rows,incoming?-1:1)){
+   const sh=row.sh,x=incoming?-50.5:50.5
+   const start=new THREE.Vector3(x,0,row.start),end=new THREE.Vector3(x,0,row.end)
    const sub=new THREE.Group();sub.position.copy(start);sub.rotation.y=incoming?Math.PI:0;
    truck(sub,incoming?'#d5a554':'#5c95c6');g.add(sub);this.routeVehicles.push({shipment:sh.id,group:sub,start,end});
    if(labels)label(sub,(sh.arrivesAtHour-s.hour)+'h em trânsito',0,3.3,0,'#f4f8fb','#365268',7);
+  }
   }
   const fleet=s.vehicles.filter(v=>v.status!=='em_rota')
   fleet.slice(0,7).forEach((v,i)=>{
@@ -817,7 +867,7 @@ export class FactoryWorld {
      }
      const pickupAt=flow.pickupId?replay.find(e=>e.flow.id===flow.pickupId)?.delay:undefined;
      const material=flow.kind==='material';
-     const route=prepareRoute(material?(flow.waypoints??supplyRoute(flow.from,flow.to)):loadRoute(flow,!!line),material?0:.15);
+     const route=prepareRoute(material?(flow.plannedRoute??flow.waypoints??supplyRoute(flow.from,flow.to)):loadRoute(flow,!!line),material?0:.15);
      this.moving.push({route,waitTag,pickupAt,group:sub,flow,delay,duration,tag,path,trips,partial,line,fabrication,figure});
    }
   }
@@ -830,22 +880,25 @@ export class FactoryWorld {
  }
  animate=(time:number)=>{
   if(this.disposed)return;this.raf=requestAnimationFrame(this.animate);const dt=this.lastTime?Math.min(.1,(time-this.lastTime)/1000):0;this.lastTime=time;
-  const s=this.state;if(this.clock)this.elapsed=this.clock.progress(s?.hour??0);else if(s&&!s.paused&&!document.hidden)this.elapsed+=dt*s.speed*1000/TICK_MS;
+  const s=this.state;if(this.clock)this.elapsed=this.clock.progress(s?.hour??0);else if(s&&!s.paused&&!document.hidden)this.elapsed+=dt*1000/hourDurationMs(s.speed);
   const p=this.motionTime(Math.min(1,this.elapsed));
   if(s){
    this.guideProgress(p,s);
 
+   let driver:typeof this.actors[number]|undefined;
    const smooth=s.skipUntilHour===undefined;
    for(const a of this.actors){
     const body=a.track.at(p,smooth),id=s.employees[a.index].id;
+    if(body.electric&&!driver)driver=a;
     a.group.position.set(body.point[0],body.height,body.point[1]);
     const turn=body.heading-a.group.rotation.y;
-    a.group.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-(s.paused?0:Math.min(26,13*s.speed))*dt));
+    a.group.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-(s.paused?0:Math.min(26,13*animationRate(s.speed)))*dt));
 
     const walking=body.mode==='walk'||body.mode==='cart'||body.mode==='lift';
     const previous=this.positions.get(id);
     const travel=smooth&&previous?Math.hypot(body.point[0]-previous[0],body.point[1]-previous[1]):0;
-    const step=smooth?a.stride.step(travel,s.paused?0:dt*s.speed,walking):Math.sin((s.hour+p)*96+a.index);
+    if(body.electric)this.electricDistance+=travel;
+    const step=smooth?a.stride.step(travel,s.paused?0:dt*animationRate(s.speed),walking):Math.sin((s.hour+p)*96+a.index);
     const swing=walking||(smooth&&body.mode==='idle');
     a.paper.visible=!!body.paper;
     if(body.paper)a.stripe.material=mat(({material:'#087f76',reserva:'#3458bf',recebimento:'#dc8323',venda:'#c63b60'})[body.paper]);
@@ -869,7 +922,7 @@ export class FactoryWorld {
    for(const badge of this.metrics.quantities.children){
      badge.userData.active=p>=badge.userData.readyAt&&!(badge.userData.cardId==='pending'&&waiting);
    }
-   const activeLifts=new Set<string>();
+   let forkHeight=.15;
    for(const m of this.moving){
     const phase=(p-m.delay)/m.duration;
     m.group.visible=false;
@@ -955,14 +1008,20 @@ export class FactoryWorld {
     if(m.line)m.group.position.y=.15*ease(phase/.18);
     if(m.flow.fromLevel!==undefined)m.group.position.y+=(supportY(m.flow.fromLevel)-.15)*(1-ease(q/.15));
     if(m.flow.toLevel!==undefined)m.group.position.y+=(supportY(m.flow.toLevel)-.15)*ease((q-.82)/.18);
-    if(phase>=.18&&m.group.visible&&(m.flow.kind==='reserva'||m.flow.kind==='producao')){
-      activeLifts.add('electric');
-      this.forklifts.syncPosition('electric',handler.group.position.x,handler.group.position.z,handler.group.rotation.y,q,q*8,m.group.position.y);
-    }
+    if(handler===driver&&phase>=.18&&phase<dropPhase&&(m.flow.kind==='reserva'||m.flow.kind==='producao'))
+      forkHeight=m.group.position.y;
    }
-   this.forklifts.retainOnly(activeLifts);
+   const vehicle=driver?.group;
+   this.forklifts.syncPosition('electric',vehicle?.position.x??electricBay[0],vehicle?.position.z??electricBay[1],
+     vehicle?.rotation.y??Math.PI,.5,this.electricDistance,forkHeight);
   }
-  this.direct(p,dt);this.controls.update();this.layoutLabels();if(s)this.speech.draw(this.host,this.camera,s,this.actors,p);if(!document.hidden)this.renderer.render(this.scene,this.camera);
+  this.direct(p,dt);this.controls.update();
+  const exteriorView=this.controls.getPolarAngle()>.76&&!this.follow
+  this.architecture.visible=exteriorView&&this.camera.zoom<1.35&&this.camera.position.x>this.controls.target.x+10&&!this.focusedUnit
+  const lotView=Math.abs(this.controls.target.x)>=lotOrigin-12
+  const baseZoom=lotView?Math.max(.7,(this.camera.top-this.camera.bottom)/36):1
+  this.annexArchitecture.visible=exteriorView&&this.camera.zoom<baseZoom*1.35
+  this.layoutLabels();if(s)this.speech.draw(this.host,this.camera,s,this.actors,p);if(!document.hidden)this.renderer.render(this.scene,this.camera);
  };
  layoutLabels(){
   this.scene.updateMatrixWorld(true);this.camera.updateMatrixWorld(true);
@@ -1006,7 +1065,7 @@ export class FactoryWorld {
   }
  }
 
- dispose(){this.speech.dispose();this.forklifts.clear();this.metrics.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('wheel',this.interrupt);c.removeEventListener('pointermove',this.drag);c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);clearGroup(this.forkliftLayer);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
+ dispose(){clearGroup(this.architecture);clearGroup(this.annexArchitecture);this.speech.dispose();this.forklifts.clear();this.metrics.dispose();this.disposed=true;cancelAnimationFrame(this.raf);this.resizeObserver.disconnect();this.controls.dispose();const c=this.renderer.domElement;c.removeEventListener('wheel',this.interrupt);c.removeEventListener('pointermove',this.drag);c.removeEventListener('pointerdown',this.pointerDown);c.removeEventListener('pointerup',this.pointerUp);c.removeEventListener('webglcontextlost',this.contextLost);clearGroup(this.dynamic);clearGroup(this.tags);clearGroup(this.cargo);clearGroup(this.forkliftLayer);this.fixed.traverse(o=>{if(o instanceof THREE.Mesh){if(o.userData.ownedGeometry||o.geometry instanceof THREE.PlaneGeometry)o.geometry.dispose();if((o.material as THREE.MeshBasicMaterial).map){(o.material as THREE.MeshBasicMaterial).map?.dispose();(o.material as THREE.Material).dispose();}}});this.pickables.forEach(p=>{p.geometry.dispose();(p.material as THREE.Material).dispose();});this.renderer.dispose();c.remove();}
 }
 // Build once per movement. Sampling a frame only updates existing vectors.
 function prepareRoute(points:Point[],height:number){

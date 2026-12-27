@@ -1,4 +1,4 @@
-import {TICK_MS} from './content';
+import {hourDurationMs} from './content';
 
 // Single monotonic time source shared by the engine timer and the 3D replay.
 export class HourClock {
@@ -24,7 +24,7 @@ export class HourClock {
     this.hold(now);
     if(this.hour!==hour){this.fraction=0;this.hour=hour;}
     this.started=now;
-    this.duration=skip?200:TICK_MS/speed;
+    this.duration=skip?200:hourDurationMs(speed);
     return Math.ceil((1-this.fraction)*this.duration);
   }
 }

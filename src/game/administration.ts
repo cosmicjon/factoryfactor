@@ -1,10 +1,12 @@
 import type { GameState, Employee } from './types';
 import { effective } from './attributes';
-import { initiative } from './content';
+import {outlook} from './closing'
+import {formatMoney} from './selectors'
+import { market, initiative } from './content';
 import { delegateFor, delegationArea } from './delegation';
 import { activity, onDuty } from './movement';
 import { dayOf } from './selectors';
-export const desks = ['rh', 'marketing', 'sustentabilidade', 'pesquisa'] as const;
+export const desks = ['rh', 'marketing', 'sustentabilidade', 'pesquisa','financeiro','exterior'] as const;
 export type Desk = (typeof desks)[number];
 type Work = {
   area: Desk;
@@ -15,9 +17,11 @@ type Work = {
   day: number;
   done: boolean;
   report: string;
+  contribution?: number;
 };
 export type Administration = { work: Work[]; reach?: { day: number; boost: number } };
 export function requirement(s: GameState, id: Desk) {
+  if(id==='exterior'&&!s.activeMarkets.length)return 'Entre em um mercado internacional';
   if (id === 'pesquisa' && !s.laboratories) return 'Monte um laboratório';
   if (id === 'pesquisa' && !s.research) return 'Selecione um projeto';
   if (id === 'marketing' && !s.activeCampaigns.length && !s.marketingBudget)
@@ -38,30 +42,21 @@ export function administer(
   const day = dayOf(s.hour);
   const admin = (s.administration ??= { work: [] } as Administration);
   const busy = new Set(activity(s.movement).map((t) => t.employeeId));
+  for(const w of admin.work)if(w.hour===s.hour)busy.add(w.employee);
+  for(const [id,minutes] of Object.entries(s.movement.operation??{}))if(minutes>0)busy.add(id);
   for (const id of desks) {
     if (!s.delegation[id] || requirement(s, id)) continue;
-    const lead = delegateFor(s, id);
-    const e =
-      lead && !busy.has(lead.id) && !lead.life?.training
-        ? lead
-        : s.employees
-            .filter(
-              (p) =>
-                p.role === delegationArea(id).role &&
-                !p.life?.training &&
-                !p.life?.pause &&
-                !busy.has(p.id) &&
-                onDuty(s, p),
-            )
-            .sort((a, b) => effective(b) - effective(a))[0];
-    if (!e || !onDuty(s, e) || busy.has(e.id) || e.life?.training || e.life?.pause) continue;
+    const e=delegateFor(s,id,busy);
+    if(!e || !onDuty(s,e))continue;
     const last = admin.work.find((w) => w.area === id && w.day === day);
     if (last?.done || last?.hour === s.hour) continue;
     const skill = effective(e);
     const hours = skill >= 70 ? 1 : skill >= 45 ? 2 : 3;
-    const spent =
-      admin.work.filter((w) => w.area === id && w.day === day && w.employee === e.id).length + 1;
-    const done = spent >= hours;
+    // Credit the fraction actually completed by each worker, including a substitute.
+    const contribution=1/hours;
+    const progress=admin.work.filter(w=>w.area===id&&w.day===day)
+      .reduce((n,w)=>n+(w.contribution??1/3),0);
+    const done=progress+contribution>=1-1e-8;
     const title = delegationArea(id).name;
     const record = {
       area: id,
@@ -70,7 +65,7 @@ export function administer(
       day,
       hour: s.hour,
       title,
-      done,
+      done, contribution,
       report: 'Em andamento',
     };
     admin.work.unshift(record);
@@ -94,6 +89,14 @@ export function administer(
         report += precise
           ? ' · Acompanhar ' + risk.map((p) => p.name).join(', ')
           : ' · Equipe requer atenção';
+    } else if(id==='financeiro'){
+      const forecast=outlook(s);
+      report=forecast.lowest<(s.autoReorderCashFloor??5000)?'Saldo previsto abaixo da reserva':'Reserva coberta pelos lançamentos atuais';
+      if(precise)report+=' · menor saldo previsto '+formatMoney(forecast.lowest);
+    } else if(id==='exterior'){
+      const markets=s.activeMarkets.flatMap(a=>market(a.marketId)??[]).sort((a,b)=>b.dailyCost-a.dailyCost);
+      report='Mercados revisados · '+markets.length;
+      if(precise&&markets.length)report+=' · custo diário '+formatMoney(markets.reduce((n,m)=>n+m.dailyCost,0))+' · maior custo em '+markets[0].name;
     } else if (id === 'marketing') {
       const boost =
         (0.03 + skill * 0.0012) * Math.min(1, s.activeCampaigns.length + s.marketingBudget / 3000);

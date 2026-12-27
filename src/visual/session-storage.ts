@@ -1,3 +1,4 @@
+import {archiveRun,archiveKey} from './results'
 import { loadGame, saveGame } from '../game/persistence';
 import { STORAGE_KEY } from '../game/saveStore';
 import type { GameState } from '../game/types';
@@ -24,14 +25,15 @@ export function restoreFrame(state: GameState) {
 
 /** Keep the economic save and dock queue at the same hour. If a write fails,
  * restore the previous pair instead of advertising a partial checkpoint. */
-function changeSave(write: () => void): boolean {
-  let previous: [string | null, string | null];
-  try { previous = [localStorage.getItem(STORAGE_KEY), localStorage.getItem(DOCK_SAVE_KEY)]; }
+function changeSave(write: () => void,replace=false): boolean {
+  const keys=replace?[STORAGE_KEY,DOCK_SAVE_KEY,archiveKey]:[STORAGE_KEY,DOCK_SAVE_KEY]
+  let previous: (string | null)[];
+  try { previous = keys.map(key=>localStorage.getItem(key)); }
   catch { return false; }
   try { write(); return true; }
   catch {
     try {
-      [STORAGE_KEY, DOCK_SAVE_KEY].forEach((key, index) => {
+      keys.forEach((key, index) => {
         const value = previous[index];
         if (value === null) localStorage.removeItem(key);
         else localStorage.setItem(key, value);
@@ -52,11 +54,17 @@ export function saveSession(state: GameState, pending: PendingSale[]): SaveResul
 
 /** Call only after the player confirms replacing an existing session. */
 export function prepareSession(state: GameState): boolean {
-  if (state.persistenceEnabled) return saveSession(state, []) === 'saved';
-  return changeSave(() => {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(DOCK_SAVE_KEY);
-  });
+  const previous=readSession()
+  return changeSave(()=>{
+    if(previous&&(!previous.career||previous.career.runId!==state.career?.runId)&&!archiveRun(previous))
+      throw new Error('Archive unavailable')
+    if(state.persistenceEnabled){
+      if(saveSession(state,[])!=='saved')throw new Error('Save unavailable')
+    }else{
+      localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(DOCK_SAVE_KEY)
+    }
+  },true)
 }
 
 export function loadSettings(): GameSettings {

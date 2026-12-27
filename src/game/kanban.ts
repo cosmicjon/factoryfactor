@@ -1,9 +1,10 @@
+import {shiftDay,shiftOf,scheduled} from './schedule'
 import type { GameState, Product } from './types';
 import { inventory, point, capacityOf } from './modular';
 import { itemModel } from './content';
 import { schedule } from './movement';
 import { openOrders } from './workforce';
-import { dayOf } from './selectors';
+
 
 export const modes = ['quantidade', 'ordens', 'minmax', 'turno'] as const;
 export type Mode = (typeof modes)[number];
@@ -93,8 +94,10 @@ export function refill(
   const k = s.kanban;
   if (!k?.bins.length) return;
   const mode = current(s),
-    day = dayOf(s.hour);
-  if (mode === 'turno' && k.shift === day) return;
+    crew=s.employees.filter(e=>e.role==='operador'&&scheduled(e,s.hour)),
+    shiftKey=crew.length?Math.max(...crew.map(e=>(shiftDay(e,s.hour)-1)*24+shiftOf(e).start)):s.hour,
+    left=Math.max(1,...crew.map(e=>(shiftOf(e).end-s.hour%24+24)%24));
+  if (mode === 'turno' && k.shift === shiftKey) return;
   const target: Bin = {},
     next: Bin = {};
   products.forEach((p, i) => {
@@ -102,7 +105,7 @@ export function refill(
     const units =
       mode === 'ordens'
         ? demand[i]
-        : Math.min(demand[i], Math.ceil(rate[i] * Math.max(1, 18 - (s.hour % 24))));
+        : Math.min(demand[i], Math.ceil(rate[i] * left));
     for (const l of p.bom) {
       target[l.itemId] = (target[l.itemId] ?? 0) + units * l.qty * saving;
       next[l.itemId] = (next[l.itemId] ?? 0) + Math.min(demand[i], Math.ceil(rate[i])) * l.qty * saving;
@@ -157,7 +160,7 @@ export function refill(
       needs[item] -= amount;
       (s.movement!.transfers ??= []).push({ item, qty: amount, shelf: i, key, worker, refill: true });
     }
-    if (mode === 'turno') k.shift = day;
+    if (mode === 'turno') k.shift = shiftKey;
   }
 }
 export function withdraw(s: GameState, item: string, perUnit: number, key: string, firstMove: number) {

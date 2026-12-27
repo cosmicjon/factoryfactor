@@ -36,16 +36,14 @@ Leia [CONTRIBUTING.md](CONTRIBUTING.md). Trabalhe em branches curtas (`feat/`, `
 | `src/components/` | Painéis e controles do jogador |
 | `src/integrations/` | Interface preparada para integração com backend |
 | `supabase/` | SQL e funções existentes para revisão e configuração |
-| `server/` | Implementação anterior do mercado via WebSocket |
 | `tests/` | Testes da engine, cena, docas, partidas e expansões |
 | `docs/` | Decisões de implementação e ajustes recentes |
 
 ## Estado da base
 
-- A aplicação principal utiliza partida local. Supabase, salvamento na nuvem, mercado e Stripe ainda precisam de integração e configuração completas.
+- A aplicação principal utiliza partida local. Supabase, ranking online e Stripe ainda precisam de integração e configuração completas.
 - Pausa, 1×, 2× e 4× permanecem disponíveis em todos os dias.
 - Os testes centrais cobrem onze grupos, incluindo contratos, docas, equipe, finanças e racks.
-- `npm run typecheck` tem uma pendência conhecida de 15 erros nos módulos anteriores de autenticação e mercado. A compilação Vite não substitui essa verificação. A integração não trata TypeScript como aprovado nem executa esse comando como etapa obrigatória até essa pendência ser resolvida.
 - Os relatórios antigos em `LEIA-ME.md`, `VISUAL_IMPLEMENTATION.md` e `tests/*verification.json` descrevem etapas anteriores. Consulte o código atual e os registros recentes em `docs/`.
 - `BOLT_PROMPT.md` é histórico: suas instruções de bloquear velocidades após o dia 90 e suas afirmações de TypeScript sem erros não valem para esta versão. Não aplique esse arquivo integralmente. Leia [docs/desenvolvimento-equipe.md](docs/desenvolvimento-equipe.md) antes de adaptar o backend.
 

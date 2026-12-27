@@ -1,4 +1,3 @@
-import type { MarketOrder, MarketTrade, OrderSide, Quote, DepthView } from '../shared/orderBook';
 
 // Tipos centrais do FactoryFactor.
 // Todo número exibido na interface deve ter origem aqui ou em selectors.ts.
@@ -175,7 +174,7 @@ export interface RoleModel {
  * Áreas que podem rodar no piloto automático. Cada uma só liga quando existe
  * alguém contratado para ela — e o desempenho é o desempenho daquela pessoa.
  */
-export type DelegationAreaId = 'compras' | 'manutencao' | 'escalas' | 'rh' | 'comercial' | 'marketing' | 'sustentabilidade' | 'pesquisa';
+export type DelegationAreaId = 'compras' | 'manutencao' | 'escalas' | 'rh' | 'comercial' | 'marketing' | 'sustentabilidade' | 'pesquisa' | 'financeiro' | 'exterior';
 
 export interface DelegationArea {
   id: DelegationAreaId;
@@ -193,6 +192,7 @@ export interface DelegationArea {
 export interface Employee {
   retention?: import("./retention").Retention;
   daysOff?: number[];
+  shift?: import('./schedule').Shift;
   breakHours?: 1 | 2;
   life?: import("./attributes").Life;
   id: string;
@@ -429,6 +429,7 @@ export type LedgerCategory =
   | 'energia'
   | 'frete'
   | 'armazenagem'
+  | 'agua'
   | 'sucata'
   | 'taxas'
   | 'investimento'
@@ -802,6 +803,7 @@ export interface GameEvent {
 // ---------------------------------------------------------------- Estado
 
 export interface GameState {
+  career?: import('./achievements').Career;
   closing?:import('./closing').Closing;
   firstCounterSale?: boolean;
   people?: import("./attributes").People;
@@ -913,6 +915,9 @@ export interface GameState {
   /** Áreas rodando no piloto automático. */
   administration?: import('./administration').Administration;
   delegation: Record<DelegationAreaId, boolean>;
+  postCovers?: {machine:string;owner:string;cover:string}[];
+  areaLeads?: Partial<Record<DelegationAreaId,string>>;
+  dailyDecisions?: Partial<Record<'compras'|'comercial',{day:number;name:string;hour:number}>>;
 
   events: GameEvent[];
   /** Peças concluídas desde o primeiro dia; usado para liberar produtos novos. */
@@ -924,71 +929,5 @@ export interface GameState {
   /** Acumuladores do dia corrente, zerados no fechamento diário. */
   today: { produced: number; sold: number; revenue: number; expenses: number };
 
-  market: MarketState;
-  escrow: EscrowState;
-  multiplayer: MultiplayerState;
-  autoSell: AutoSellConfig;
-}
-
-export interface MarketState {
-  quotes: Record<string, { symbol: string; quote: Quote; depth: DepthView }>;
-  myOrders: MarketOrder[];
-  listings: AssetListing[];
-  trades: MarketTrade[];
-  rivals: RivalSummary[];
-  serverTime: number;
-  appliedTrades: string[];
-}
-
-export interface EscrowEntry {
-  orderId: string;
-  symbol: string;
-  side: OrderSide;
-  limitPrice: number;
-  cash: number;
-  qty: number;
-  quality: number | null;
-}
-
-export interface EscrowState {
-  entries: EscrowEntry[];
-}
-
-export interface MultiplayerState {
-  enabled: boolean;
-  mode: 'local' | 'remoto';
-  status: 'offline' | 'conectando' | 'online' | 'erro';
-  detail: string | null;
-  identity: { playerId: string; company: string } | null;
-}
-
-export interface AutoSellConfig {
-  markup?: number;
-  minLot?: number;
-  enabled: boolean;
-  symbol: string | null;
-  price: number;
-  qty: number;
-}
-
-export interface RivalSummary {
-  playerId: string;
-  company: string;
-  kind: 'jogador' | 'simulado' | 'institucional';
-  reputation: number;
-  dailyOutput: number;
-  online: boolean;
-}
-
-export interface AssetListing {
-  listingId: string;
-  kind: 'equipamento' | 'ferramenta';
-  modelId: string;
-  sellerId: string;
-  sellerCompany: string;
-  price: number;
-  condition: number;
-  hoursRun: number;
-  createdAt: number;
-  status: 'anunciado' | 'vendido' | 'retirado';
+  lastInspection?:number
 }

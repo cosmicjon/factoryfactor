@@ -1,3 +1,7 @@
+import {RACK_LEVELS} from '../game/storage-expansion'
+import {physicalKanban,points} from '../game/warehouse'
+import {shelves,volume,capacity} from '../game/kanban'
+import {point} from '../game/modular'
 import {materialBins} from './warehouse-layout'
 import {equipmentModel,itemModel,toolModel} from '../game/content';
 import {contractStage,contractStock,inTransit} from '../game/finished-goods';
@@ -22,10 +26,11 @@ export function machineStatus(s:GameState,eq:Equipment){
 
 export function inspect(s:GameState,f:Frame,id:string){
   const plan=floorPlan(s,f.pendingSales);
-  const bins=materialBins(s)
+  const bins=materialBins(s),picked=physicalKanban(s)
   const options=[
     ...s.equipment.map((e,i)=>({id:e.id,name:equipmentModel(e.modelId).name+' · '+(i+1),point:machinePoint(i,s)})),
-    ...bins.map((b,i)=>({id:'stock-'+i,name:(b.cell&&b.cell.lot!=='heranca-interior'?'Lote '+(Number(b.cell.lot.slice(5))+1)+' · ':'')+(b.cell?.k==='locker'?'Armário ':'Rack ')+(i+1)+' · '+b.used.toLocaleString('pt-BR',{maximumFractionDigits:1})+' / '+b.capacity.toLocaleString('pt-BR',{maximumFractionDigits:1})+' pts',point:b.point})),
+    ...bins.map((b,i)=>({id:'stock-'+i,name:(b.cell&&b.cell.lot!=='heranca-interior'?'Lote '+(Number(b.cell.lot.slice(5))+1)+' · ':'')+(b.cell?.k==='locker'?'Armário ':'Rack ')+(i+1)+' · '+b.used.toLocaleString('pt-BR',{maximumFractionDigits:2})+' / '+b.capacity.toLocaleString('pt-BR',{maximumFractionDigits:2})+' pts',point:b.point})),
+    ...shelves(s).map((c,i)=>({id:'kanban-'+i,name:'Kanban '+(i+1)+' · '+points(volume(picked[i]))+' / '+capacity+' pts',point:point(c)})),
     ...plan.palletRacks.map(r=>({id:r.id,name:'Porta-paletes '+r.id.slice(5),point:r.point})),
     ...Object.values(DOCKS).map(d=>({id:'dock-'+d.number,name:d.label,point:d.point}))
   ];
@@ -48,8 +53,14 @@ export function inspect(s:GameState,f:Frame,id:string){
     }):[];
   }else if(rack){
     const pallets=expeditionPallets(s,f.pendingSales).filter(p=>p.rackId===id);
-    detail=pallets.length?pallets.map(p=>p.lot.id+' · '+p.qty+' un.').join(' / '):'Sem pallets';
+    const contents=pallets.flatMap(p=>p.overflowLots??[{...p.lot,qty:p.qty}]);
+    detail=[pallets.length+'/'+rack.bays.length*RACK_LEVELS+' posições ocupadas',...contents.map(l=>
+      (s.products.find(q=>q.id===l.productId)?.sku??l.productId)+' · '+l.qty+' un. · '+l.id)].join(' / ');
     flows=flows.filter(l=>rack.bays.some(b=>[l.from,l.to].some(p=>p[0]===b[0]&&p[1]===b[1])));
+  }else if(id.startsWith('kanban-')){
+    const contents=picked[Number(id.slice(7))];
+    detail=Object.entries(contents).map(([key,qty])=>itemModel(key).name+' · '+points(qty)+' '+itemModel(key).unit).join(' / ')||'Kanban vazio';
+    flows=flows.filter(l=>[l.from,l.to].some(p=>p[0]===selected.point[0]&&p[1]===selected.point[1]));
   }else if(id.startsWith('stock-')){
     detail=[...bin.tools.map(t=>toolModel(t.modelId).name),...bin.contents.map(l=>itemModel(l.itemId).name+' · '+l.qty.toLocaleString('pt-BR')+' '+itemModel(l.itemId).unit)].join(' / ')||'Sem material alocado';
     flows=flows.filter(l=>[l.from,l.to].some(p=>p[0]===bin.point[0]&&p[1]===bin.point[1]));

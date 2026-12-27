@@ -1,3 +1,5 @@
+import {inspectLicense} from './engine'
+import {initCareer} from './achievements'
 import {
   useCallback,
   useEffect,
@@ -18,7 +20,7 @@ import { GameContext, type GameContextValue } from './context';
 
 function bootstrap(initialState?: GameState): GameState {
   // Um save só existe se o onboarding foi concluído — ver persistence.ts.
-  const state = { ...(initialState ?? loadGame() ?? createInitialState()) }; delete state.skipUntilHour; return state;
+  const state = structuredClone(initialState ?? loadGame() ?? createInitialState()); delete state.skipUntilHour; if(state.persistenceEnabled)initCareer(state); inspectLicense(state); return state;
 }
 
 export function GameProvider({ children, initialState, suspended = false }: { children: ReactNode; initialState?: GameState; suspended?: boolean }) {

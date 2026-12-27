@@ -1,3 +1,4 @@
+import {shortDate} from './calendar'
 import {plots,extras,inside,storeBonus} from "./modular";
 // Imóveis: a unidade de operação e as filiais.
 //
@@ -319,7 +320,7 @@ export const financedAmount = (model: PropertyModel): number =>
 export function missingForPropertyCredit(state: GameState): string[] {
   const day = Math.floor(state.hour / HOURS_PER_DAY) + 1;
   if (day < PROPERTY_CREDIT_DAY) {
-    return [`${PROPERTY_CREDIT_DAY - day} dia(s) de operação`];
+    return [`Crédito em ${shortDate(PROPERTY_CREDIT_DAY)}`];
   }
   return [];
 }

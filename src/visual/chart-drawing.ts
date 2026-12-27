@@ -1,3 +1,4 @@
+import {shortDate} from '../game/calendar'
 import { metricNumber, type ChartSpec } from './metrics-model';
 
 export function chartScale(chart: ChartSpec) {
@@ -52,7 +53,11 @@ export function drawChart(ctx: CanvasRenderingContext2D, width: number, height: 
     ctx.textAlign = 'right'; ctx.fillStyle = '#526e7b'; ctx.fillText(tickText(tick), left - 8 * scale, y(tick));
   }
   ctx.textAlign = 'center';
-  chart.days.forEach((day, index) => ctx.fillText(index === chart.days.length - 1 ? 'Hoje' : `D${day.day}`, x(index), bottom + 18 * scale));
+  const step=Math.max(1,Math.ceil(52*scale/slot));
+  chart.days.forEach((day,index)=>{
+    const back=chart.days.length-1-index
+    if(back%step===0)ctx.fillText(back?shortDate(day.day).slice(0,6):'Hoje',x(index),bottom+18*scale)
+  });
   if (chart.kind === 'lines') {
     chart.series.forEach((series, seriesIndex) => {
       ctx.strokeStyle = series.color; ctx.fillStyle = series.color; ctx.lineWidth = 3 * scale;

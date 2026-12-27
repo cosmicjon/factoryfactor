@@ -30,8 +30,7 @@ const SLIDES: Slide[] = [
     eyebrow: 'Como funciona um dia',
     title: 'O relógio anda em horas e fecha à meia-noite',
     lines: [
-      'Cada tique do relógio é uma hora de jogo. Das 8h às 18h a fábrica produz; ' +
-        'à noite ela para, a não ser que você pague turno da noite.',
+      'Cada tique do relógio é uma hora de jogo. As máquinas seguem a escala dos operadores. Escolha os turnos em Equipe → Jornada.',
       'À meia-noite o dia fecha: entra o resultado, sai a folha, chegam os pedidos ' +
         'de material e vencem as entregas combinadas com clientes.',
       'O calendário é comercial: 30 dias por mês, 12 meses por ano. Financiamento, ' +

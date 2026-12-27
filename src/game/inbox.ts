@@ -1,3 +1,9 @@
+import {stage} from './licensing'
+import {DELEGATION_AREAS,canDelegate} from './delegation'
+import {roleModel} from './content'
+import {scheduled} from './schedule'
+import {counterDelay} from './counter-delay'
+import {DAYS_PER_MONTH} from './calendar'
 import {scheduleOf} from './closing'
 import {shortDate as shortDay} from './calendar'
 import {forecast,atHour} from './engine';
@@ -98,7 +104,19 @@ export const KIND_ICON: Record<InboxKind, string> = {
  */
 export function inbox(state: GameState): InboxItem[] {
   const items: InboxItem[] = [];
+  const inspection=stage(state)
+  if(inspection)items.push({
+    id:'license-'+inspection.day,kind:'capital',from:'Fiscalização',day:inspection.day,
+    subject:inspection.title,body:inspection.detail,priority:inspection.day>=60?'alta':'media',
+    view:'financas',tab:'Licenças e Certificados',cta:'Consultar licenças'
+  })
   const today = dayOf(state.hour);
+  const delay=counterDelay(state);
+  if(delay) items.push({
+    id:'balcao-fila-'+delay.key,kind:'entrega',from:'Doca 3 · Balcão',
+    subject:delay.reason+' · há estoque para atender',body:delay.detail,
+    priority:delay.urgent?'alta':'media',day:today,view:'logistica',focus:'dock-3',cta:'Ver fila e prazo'
+  });
 
   // ------------------------------------------------------------ Comercial
   if (isUnlocked(state, 'contratos')) {
@@ -121,7 +139,7 @@ export function inbox(state: GameState): InboxItem[] {
         day: today,
         priority: fit.viable && fit.score >= 65 ? 'media' : 'baixa',
         view: 'logistica',
-        cta: 'Ver proposta',
+        cta: 'Ver proposta', tab:'Contratos', focus:'offer-'+contract.id,
       });
     }
   }
@@ -140,7 +158,7 @@ export function inbox(state: GameState): InboxItem[] {
       subject:
         dias <= 0
           ? `Entrega vencida — faltam ${formatInt(faltam)} peças`
-          : `Entrega em ${dias} dia(s) — faltam ${formatInt(faltam)} peças`,
+          : `Entrega em ${shortDay(contract.nextDueDay)} — faltam ${formatInt(faltam)} peças`,
       body:
         `Precisa despachar ${formatInt(contract.unitsPerDelivery)} peças e há ${formatInt(emCasa)} ` +
         `reservadas para este pedido. Sem elas, multa de ${formatMoney(contract.penalty)} e mais um dia no ` +
@@ -191,7 +209,7 @@ export function inbox(state: GameState): InboxItem[] {
 
     const vacancy = state.equipment.find(eq => eq.operators.length < equipmentModel(eq.modelId).operatorsRequired);
     if (vacancy) {
-      const free = state.employees.find(e => e.role === 'operador' && !e.station);
+      const free = state.employees.find(e => e.role === 'operador' && !e.station && scheduled(e,state.hour)&&!e.life?.pause&&!e.life?.training);
       const machine = equipmentModel(vacancy.modelId).name;
       items.push({
         id: free ? 'rh-alocar' : 'rh-vagas', kind: 'pessoas', from: 'Chão de fábrica',
@@ -204,22 +222,52 @@ export function inbox(state: GameState): InboxItem[] {
     }
   }
 
+  if(isUnlocked(state,'contratacao')){
+    const missing=DELEGATION_AREAS.filter(a=>state.delegation?.[a.id]&&!canDelegate(state,a.id));
+    for(const role of new Set(missing.map(a=>a.role))){
+      const names=missing.filter(a=>a.role===role).map(a=>a.name);
+      items.push({id:'delegacao-vaga-'+role,kind:'pessoas',from:'Equipe · Delegação',
+        subject:'Vaga aberta · '+roleModel(role).name,
+        body:names.join(' e ')+'. A delegação será retomada quando houver alguém disponível no cargo.',
+        day:today,priority:'media',view:'rh',tab:'Contratação',focus:role,cta:'Procurar candidatos'});
+    }
+  }
+
   for (const employee of state.employees) {
     const dias = employee.lowMoraleDays ?? 0;
+    const r=employee.retention;
+    const tired=(r?.fatigueDays??0)>=2;
+    const streak=(r?.streak??0)>=DAYS_PER_MONTH-3 && !employee.daysOff?.length;
+    if(r?.notice || r?.request || (!dias && (tired || streak))){
+      const schedule=r?.request ? r.request.includes('folga') : tired||streak;
+      const signal=r?.request || (tired?'Cansaço elevado em turnos consecutivos':'Quase um mês de trabalho sem folga');
+      const remaining=r?.notice!==undefined?r.notice-today:undefined;
+      items.push({
+        id:'rh-sinal-'+employee.id,kind:'pessoas',from:employee.name,
+        subject:remaining!==undefined?'Avisou que pretende sair · '+(r?.reason??'insatisfação'):signal,
+        body:[remaining!==undefined?'Saída prevista em '+shortDay(today+remaining)+'.':'',signal,
+          dias?'Satisfação crítica há '+dias+' dia(s).':'',
+          schedule?'Confira a próxima folga e os intervalos.':'Revise o salário na ficha.'].filter(Boolean).join(' '),
+        day:today,priority:remaining!==undefined||dias>=QUIT_PATIENCE-2?'alta':'media',
+        view:'rh',tab:schedule?'Jornada':'Funcionários',cta:schedule?'Rever escala':'Rever salário',
+        focus:(schedule?'schedule-':'staff-')+employee.id
+      });
+      continue;
+    }
     if (dias <= 0) continue;
     const restam = Math.max(0, QUIT_PATIENCE - dias);
     items.push({
       id: `rh-saindo-${employee.id}`,
       kind: 'pessoas',
       from: employee.name,
-      subject: `Pedido de demissão em ${restam} dia(s)`,
+      subject: `Pedido de demissão previsto para ${shortDay(today+restam)}`,
       body:
         `Satisfação crítica há ${dias} dia(s) seguidos. Se sair, leva ` +
         `a experiência junto e a vaga volta a ficar aberta.`,
       day: today,
       priority: restam <= 2 ? 'alta' : 'media',
       view: 'rh',
-      cta: 'Ver ficha',
+      cta: 'Ver ficha', tab:'Funcionários', focus:'staff-'+employee.id,
     });
   }
 
@@ -322,7 +370,7 @@ export function inbox(state: GameState): InboxItem[] {
       id: 'estoque-'+zone.name,
       kind: 'estoque',
       from: 'Almoxarifado',
-      subject: `${zone.name} · ${ocupacao.toFixed(0)}% comprometido`,
+      subject: zone===areas.production?`Porta-paletes · ${areas.positions.free} posições livres`:`${zone.name} · ${ocupacao.toFixed(0)}% comprometido`,
       body:
         zone===areas.warehouse?'Consuma os insumos ou instale um rack de almoxarifado para receber mais material.':'Venda ou despache as peças prontas ou instale um porta-pallets para continuar produzindo.',
       day: today,
@@ -412,7 +460,7 @@ export function inbox(state: GameState): InboxItem[] {
       id: `capital-parcela-${loan.id}`,
       kind: 'capital',
       from: loan.lender,
-      subject: `Parcela de ${formatMoney(loan.installment)} vence em ${Math.max(0, dias)} dia(s)`,
+      subject: `Parcela de ${formatMoney(loan.installment)} vence em ${shortDay(loan.nextPaymentDay)}`,
       body: semCaixa
         ? `O caixa tem ${formatMoney(state.cash)} e a parcela é debitada de qualquer forma: ` +
           'com o caixa curto, entra encargo de 4% e a reputação cai na praça.'

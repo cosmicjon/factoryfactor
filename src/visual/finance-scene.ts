@@ -1,3 +1,4 @@
+import {animationRate} from '../game/content';
 import * as THREE from 'three';
 import type { GameState } from '../game/types';
 import { formatMoney } from '../game/selectors';
@@ -78,7 +79,7 @@ export class FinanceScene {
   }
 
   animate(dt: number, paused: boolean, speed: number, hidden: boolean) {
-    if (!paused && !hidden) this.age = Math.min(6, this.age + dt * speed);
+    if (!paused && !hidden) this.age = Math.min(6, this.age + dt * animationRate(speed));
     for (const packet of this.packets) {
       const p = Math.max(0, Math.min(1, (this.age - packet.delay) / 3.4));
       packet.group.visible = this.age < 4.5;

@@ -40,3 +40,24 @@ export function materialRoutes(before: GameState, after: GameState) {
     },
   };
 }
+
+// Represent mixed shelves by filling each cell in slices. Rounding up once
+// per SKU can hide the last material and overfill almost empty shelves.
+export function shelfSlices(lines:{itemId:string;qty:number;volume:number}[],capacity:number,cells:number){
+  const total=lines.reduce((n,l)=>n+l.qty*l.volume,0);
+  const size=Math.max(total,capacity)/cells;
+  const slices:{itemId:string;cell:number;bottom:number;height:number;offset:number;qty:number}[]=[];
+  if(size<=0)return slices;
+  let cursor=0;
+  for(const line of lines){
+    const start=cursor;
+    cursor+=line.qty*line.volume/size;
+    for(let i=Math.floor(start);i<Math.min(cells,cursor);i++){
+      const lo=Math.max(i,start),hi=Math.min(i+1,cursor);
+      if(hi-lo<1e-9)continue;
+      slices.push({itemId:line.itemId,cell:i,bottom:lo-i,height:hi-lo,
+        offset:(lo-start)*size/line.volume,qty:(hi-lo)*size/line.volume});
+    }
+  }
+  return slices;
+}

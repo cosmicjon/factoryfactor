@@ -3,7 +3,7 @@ import {pace,profile} from './attributes'
 import {extras,point,lotOrigin} from './modular'
 import {machineSlots} from './properties'
 import type {GameState,RoleId,Employee} from './types';
-import {isDayShift,isRunningNow} from './selectors';
+import {isRunningNow} from './selectors';
 import {allocateFinishedLots} from './finished-goods';
 
 export const jobs={
@@ -29,7 +29,7 @@ export const roles:Record<Job,RoleId[]>={
 // One handling cycle per 120 units, including the initial pickup in setup.
 export const handlingCycles=(qty:number)=>Math.max(1,Math.ceil(qty/120));
 export type Task={pickupTicket?:number;stops?:number;pickAt?:string;kanban?:'refill'|'pick';job:Job;key:string;label:string;qty:number;unit?:string;manifest?:string};
-type Done=Task & {stationId?:string;continuing?:boolean;employeeId:string;name:string;support:boolean;minutes:number};
+type Done=Task & {electricStart?:number;stationId?:string;continuing?:boolean;employeeId:string;name:string;support:boolean;minutes:number};
 type Pending=Task & {updated:number;since:number;reason:string};
 export interface Movement {
   hour:number;
@@ -44,8 +44,7 @@ export interface Movement {
   orders:Record<string,number>;
 }
 export function onDuty(s:GameState,e:Employee){
-  if(!scheduled(e,s.hour))return false;
-  return isDayShift(s.hour)||s.equipment.some(m=>m.id===e.station&&m.operators.includes(e.id)&&isRunningNow(s,m));
+  return scheduled(e,s.hour)||s.equipment.some(m=>m.id===e.station&&m.operators.includes(e.id)&&isRunningNow(s,m));
 }
 export function beginMoves(s:GameState){
   const old=s.movement;
@@ -65,6 +64,11 @@ export function baseMinutes(t:Task){
   return setup+t.qty/rate+Math.max(0,stops-1)*perStop;
 }
 export const activity=(m:Movement)=>[...m.done,...(m.partial??[])];
+export const usesElectric=(job:Job)=>job==='producao'||job==='reserva';
+// Waiting for a shared vehicle consumes time, but is not physical labour.
+function availableAt(tasks:Done[],employee:string,operation:number){
+  return tasks.reduce((end,t)=>t.employeeId===employee?Math.max(end,t.electricStart??0)+t.minutes:end,operation);
+}
 const id=(t:Task)=>t.job+':'+t.key;
 export function waitFor(s:GameState,t:Task,reason:string){
   const list=s.movement!.waiting;
@@ -77,8 +81,8 @@ export function schedule(s:GameState,tasks:Task[],station?:string,operation:Reco
   const occupied=(id:string)=>(s.movement?.operation?.[id]??0)+(operation[id]??0);
   const prior=activity(s.movement!);
   for(const [id,minutes] of Object.entries(operation)){
-    const used=prior.filter(t=>t.employeeId===id).reduce((n,t)=>n+t.minutes,0);
-    if(minutes>0 && used+occupied(id)>60){
+    const used=availableAt(prior,id,occupied(id));
+    if(minutes>0 && used>60){
       waitFor(s,tasks[0],'Operador ocupado em outra tarefa');
       return false;
     }
@@ -98,10 +102,11 @@ export function schedule(s:GameState,tasks:Task[],station?:string,operation:Reco
     });
     const assigned=[...activity(m),...booked];
     let liftRemaining=60;
-    const lift=t.job==='recebimento'?'gas':t.job==='producao'||t.job==='reserva'?'electric':null;
+    const lift=t.job==='recebimento'?'gas':usesElectric(t.job)?'electric':null;
     if(lift){
       const label=lift==='gas'?'Empilhadeira a gás':'Empilhadeira elétrica';
-      const used=assigned.filter(d=>lift==='gas'?d.job==='recebimento':d.job==='producao'||d.job==='reserva').reduce((n,d)=>n+d.minutes,0);
+      const used=assigned.filter(d=>lift==='gas'?d.job==='recebimento':usesElectric(d.job))
+        .reduce((end,d)=>Math.max(end,d.electricStart??0)+d.minutes,0);
       if(s.forklifts?.[lift]===false){waitFor(s,t,label+' indisponível');return false;}
       liftRemaining=60-used;
     }
@@ -117,15 +122,16 @@ export function schedule(s:GameState,tasks:Task[],station?:string,operation:Reco
     const preferred=t.kanban==='pick'?s.equipment.find(q=>q.id===t.pickAt)?.operators[0]:s.movementLeads?.[t.job];
     const previous=m.done.find(d=>id(d)===id(t)&&d.pickAt===t.pickAt);
     const eligible=s.employees.filter(e=>allowed.includes(e.role));
-    const options=eligible.filter(e=>onDuty(s,e)&&!e.life?.pause).map(e=>{
+    const options=eligible.filter(e=>onDuty(s,e)&&!e.life?.pause&&!e.life?.training).map(e=>{
       const level=s.workforce?.careers[e.id]?.level??1;
       const support=allowed[0]!==e.role;
-      const used=occupied(e.id)+assigned.filter(v=>v.employeeId===e.id).reduce((n,v)=>n+v.minutes,0);
+      const used=availableAt(assigned,e.id,occupied(e.id));
       const factor=pace(e,t.job)*(1+(e.retention?.delay??0))*(support?1.25:1)*(1.15-e.skill/400+e.fatigue/200-(level-1)*.07);
       const minutes=Math.ceil(effort*factor-1e-9);
       const priority=(previous?.employeeId===e.id?-1500:0)+(e.id===preferred?-1000:0)+(station&&station===e.station&&(t.job==='producao'||t.kanban==='pick')?-30:0)+allowed.indexOf(e.role)*20+used+e.fatigue/3-e.skill/10-profile(e.name).initiative/12;
       return {e,minutes,support,priority,used,factor};
     });
+    const slot=(used:number)=>lift==='electric'?{electricStart:Math.max(used,60-liftRemaining)}:{};
     const choice=options.filter(o=>o.used+o.minutes<=60&&o.minutes<=liftRemaining).sort((a,b)=>a.priority-b.priority)[0];
     if(!choice){
       // Long standalone loads retain standard minutes across shifts and worker changes.
@@ -136,15 +142,15 @@ export function schedule(s:GameState,tasks:Task[],station?:string,operation:Reco
         if(part){
           const minutes=Math.min(60-part.used,liftRemaining);
           progress[id(t)]={employeeId:part.e.id,qty:t.qty,manifest:t.manifest,effort:previousEffort+minutes/part.factor};
-          (m.partial??=[]).push({...t,...assignment(part.e.id),name:part.e.name,support:part.support,minutes});
+          (m.partial??=[]).push({...t,...assignment(part.e.id),...slot(part.used),name:part.e.name,support:part.support,minutes});
           waitFor(s,t,'Em andamento');
           return false;
         }
       }
-      waitFor(s,t,dock&&options.some(o=>o.used+o.minutes<=60&&o.minutes>liftRemaining)?'Doca '+dock+' ocupada':lift&&options.some(o=>o.used+o.minutes<=60)?'Empilhadeira ocupada':!eligible.length?'Sem funcionário compatível':!options.length?(eligible.some(e=>e.life?.pause)?'Pausa por exaustão':'Fora do turno'):'Equipe ocupada');
+      waitFor(s,t,dock&&options.some(o=>o.used+o.minutes<=60&&o.minutes>liftRemaining)?'Doca '+dock+' ocupada':lift&&options.some(o=>o.used+o.minutes<=60)?'Empilhadeira ocupada':!eligible.length?'Sem funcionário compatível':!options.length?(eligible.some(e=>e.life?.pause)?'Pausa por exaustão':eligible.some(e=>e.life?.training&&onDuty(s,e))?'Em treinamento':'Fora do turno'):'Equipe ocupada');
       return false;
     }
-    booked.push({...t,minutes:choice.minutes,support:choice.support,...assignment(choice.e.id),name:choice.e.name});
+    booked.push({...t,minutes:choice.minutes,support:choice.support,...assignment(choice.e.id),...slot(choice.used),name:choice.e.name});
   }
   for(const t of tasks)delete m.progress![id(t)];
   if(Object.keys(operation).length){

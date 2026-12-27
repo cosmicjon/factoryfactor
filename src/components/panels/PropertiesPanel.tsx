@@ -1,15 +1,16 @@
 import {useMemo} from 'react'
-import {materialSlots} from '../../game/warehouse'
+import {RACK_BAYS,RACK_LEVELS} from '../../game/storage-expansion'
+import {materialSlots,physicalKanban} from '../../game/warehouse'
 import {volume,shelves} from '../../game/kanban'
-import {floorPlan,equipmentPoint} from '../../visual/plant-layout'
-import {expeditionPallets} from '../../visual/expedition-model'
+import {equipmentPoint} from '../../visual/plant-layout'
+import {rackByPlant} from '../../visual/expedition-model'
 import {point} from '../../game/modular'
-import {storageAreas,storageProblem} from '../../game/warehouse'
+import {storageAreas,storageProblem,points} from '../../game/warehouse'
 import {useState,useEffect} from 'react'
 import {useGame} from '../../game/context'
-import {home,inventory,capacityOf,starter,connected,plots,parts,quote,problem,same,type Cell} from '../../game/modular'
-import {machineSlots,missingForPropertyCredit} from '../../game/properties'
-import {storageCapacity,storageUsed,availableCash,formatMoney} from '../../game/selectors'
+import {home,inventory,starter,connected,plots,parts,quote,problem,same,type Cell} from '../../game/modular'
+import {plannedState,machineSlots,missingForPropertyCredit} from '../../game/properties'
+import {availableCash,formatMoney} from '../../game/selectors'
 import './modules.css'
 type Tool=Cell['k']|'move'|'remove'|'turn'
 const tools={...Object.fromEntries(Object.entries(parts).map(([k,v])=>[k,v[0]])),move:'Mover',turn:'Girar',remove:'Remover'}
@@ -31,7 +32,7 @@ export function PropertiesPanel({onLocateUnit}:{onLocateUnit?:(id:string)=>void}
  },[history,unit?.id])
  const usage=useMemoUsage(s,lot)
  const at=(i:number)=>local.find(c=>c.i===i)
- const cost=quote(s,cells),draft={...s,modules:cells},cash=availableCash(s)
+ const cost=quote(s,cells),draft=plannedState(s,cells),cash=availableCash(s)
  const error=problem(s,cells)||(machineSlots(draft)<s.equipment.length?'Há máquinas sem vaga':storageProblem(s,draft)?storageProblem(s,draft)+' sem espaço para estoque e reservas':cost>cash?'Saldo insuficiente':'')
  function change(next:Cell[]){
  const reason=problem(s,next)
@@ -91,7 +92,7 @@ export function PropertiesPanel({onLocateUnit}:{onLocateUnit?:(id:string)=>void}
  const bays=s.modules?.filter(c=>c.k==='bay'&&c.lot!==home)||[],c=bays[i-machineSlots(s)+bays.length]
  return <option key={i} value={i}>{i+1} · {c?plots.find(p=>p.propertyId===c.lot)?.name+' / '+(c.i+1):'Galpão'}</option>
  })}</select>
- <button disabled={!!history.length||cash<250||dest===(s.slotOrder?.[selected]??selected)} onClick={()=>dispatch({type:'MOVE_BAY',index:selected,dest})}>Realocar · R$ 250</button>
+ <button disabled={!s.equipment[selected]||!!history.length||cash<250||dest===(s.slotOrder?.[selected]??selected)} onClick={()=>dispatch({type:'MOVE_BAY',index:selected,dest})}>Realocar · R$ 250</button>
  </details>
  <div className="lands">{[2,0,-1,4,6,3,1,-2,5,7].map(j=>j<0?<button key={j} className={central?'on':''} onClick={()=>{choose(-1);pick(-1);tell('')}}>{j===-1?'Fábrica':'inicial'}</button>:<button key={j} className={idx===j?'on':''} onClick={()=>{choose(j);pick(-1);tell('')}}>{j+1}<small>{ids.includes(plots[j].propertyId)?'Ativo':connected([...ids,plots[j].propertyId])?'Livre':'Isolado'}</small></button>)}</div>
  <h3>{p.name} · {unit?.tenure??'480 m²'}</h3>
@@ -104,22 +105,27 @@ export function PropertiesPanel({onLocateUnit}:{onLocateUnit?:(id:string)=>void}
  <button disabled={!!missingForPropertyCredit(s).length||cash<p.price*.2} onClick={()=>dispatch({type:'FINANCE_PROPERTY',propertyId:lot,termMonths:term})}>{missingForPropertyCredit(s).length?'Disponível após 90 dias':'Financiar · entrada '+formatMoney(p.price*.2)}</button></>:<>
  <button onClick={()=>onLocateUnit?.(unit.id)} disabled={!!history.length}>Ver lote em 3D</button>
  {unit.tenure==='alugado'&&<button disabled={!!local.length||!!history.length||!connected(ids.filter(id=>id!==lot))} onClick={()=>dispatch({type:'RELEASE_PROPERTY',unitId:unit.id})}>Devolver lote vazio</button>}
- <div className="ffstats"><span>Área livre<b>{(central?9-local.length:8-local.filter(c=>c.i<4||c.i>7).length)*36} m²</b></span><span>Vagas<b>{local.filter(c=>c.k==='bay').length}</b></span><span>Armazenagem<b>{local.reduce((n,c)=>n+capacityOf(c.k),central?600:0)} pts</b></span></div>
+ <div className="ffstats"><span>Área livre<b>{(central?9-local.length:8-local.filter(c=>c.i<4||c.i>7).length)*36} m²</b></span><span>Vagas de máquina<b>{local.filter(c=>c.k==='bay').length}</b></span><span>Posições de pallets<b>{local.filter(c=>c.k==='rack').length*RACK_BAYS*RACK_LEVELS}</b></span></div>
  {!history.length&&usage.length>0&&<p><b>Em uso neste local</b> · {usage.join(' · ')}</p>}
- <p>{central?'324 m² editáveis. Os quatro racks de materiais ficam na área fixa e somam 600 pontos. Mantenha dois racks de saída e uma vaga.':'288 m² de instalação, 144 m² de circulação e 48 m² de margens.'}</p>
+ <p>{central?'324 m² editáveis. Os quatro racks de materiais ficam na área fixa e somam 600 pontos antes do bônus. Mantenha dois racks de saída e uma vaga.':'288 m² de instalação, 144 m² de circulação e 48 m² de margens.'}</p>
  <button onClick={recommend}>Sugerir expansão</button>
  <h3>Projetos prontos · substituir a grade</h3>
  <button onClick={()=>preset(1,0)}>{central?'Original':'Econômico'}</button><button onClick={()=>preset(2,2)}>Misto</button><button onClick={()=>preset(4,2)}>Produtivo</button><button onClick={()=>preset(0,4)}>Depósito</button>
  {!central&&<p>Depósito · 2 racks de insumos e 2 porta-pallets. Misto e Produtivo · 1 de cada.</p>}
  <h3>Custom · {origin>=0?'toque no destino':'escolha e toque na grade'}</h3>
  <div className="ffcatalog">{(Object.keys(parts) as Cell['k'][]).map(k=><button key={k} className={tool===k?'on':''} onClick={()=>{setTool(k);pick(-1);tell('')}}>
- <b>{parts[k][3]} · {parts[k][0]}</b><span>{formatMoney(parts[k][1])}</span><small>{k==='shelf'?'90 pontos · picking compartilhado':k==='warehouse'?'+150 pts · insumos':k==='locker'?'+60 pts · componentes e lubrificante + gavetas de ferramentas':k==='rack'?'+150 pts · acabados':k==='bay'?'+1 vaga':'Infraestrutura'}</small></button>)}</div>
+ <b>{parts[k][3]} · {parts[k][0]}</b><span>{formatMoney(parts[k][1])}</span><small>{k==='shelf'?'90 pontos · picking compartilhado':k==='warehouse'?'+'+points(s.employees.some(e=>e.role==='almoxarife')?172.5:150)+' pts · insumos':k==='locker'?'+60 pts · componentes e lubrificante + gavetas de ferramentas':k==='rack'?'+6 posições · acabados':k==='bay'?'+1 vaga':'Infraestrutura'}</small></button>)}</div>
  <p>Cada posição reserva 36 m² com área de serviço. Mover ou girar custa R$ 250. Remover custa R$ 150.</p>
  {Object.entries(tools).filter(([k])=>!(k in parts)).map(([k,v])=><button key={k} className={tool===k?'on':''} onClick={()=>{setTool(k as Tool);pick(-1);tell('')}}>{v}</button>)}
  {notice&&<p role="alert">{notice}</p>}
  <div className="blocks" style={{gridTemplateColumns:central?"repeat(3,1fr)":undefined}}>{Array.from({length:central?9:12},(_,i)=>{
  const c=at(i),m=c&&parts[c.k]
- return <button key={i} aria-label={'Célula '+(i+1)+(m?' '+m[0]:'')} style={{background:m?.[2],color:m?'white':undefined,outline:i===origin?'3px solid orange':''}} onClick={()=>click(i)}>{m&&c?<>{m[3]}{['bay','shelf','wall','gate'].includes(c.k)&&'↑→↓←'[c.r]}</>:!central&&i>=4&&i<=7?'↔':'+'}</button>
+ const bay=c?.k==='bay'?draft.slotOrder?.findIndex((_,j)=>{
+   const [x,z]=equipmentPoint(draft,j),pos=point(c)
+   return x===pos[0]&&z===pos[1]
+ }):-1
+ const label=bay!==undefined&&bay>=0?'Vaga '+((draft.slotOrder?.[bay]??bay)+1)+(bay<s.equipment.length?' · ocupada':' · livre'):''
+ return <button key={i} aria-label={'Célula '+(i+1)+(m?' '+m[0]:'')+' '+label} style={{background:m?.[2],color:m?'white':undefined,outline:i===origin?'3px solid orange':''}} onClick={()=>click(i)}>{m&&c?<>{m[3]}{['bay','shelf','wall','gate'].includes(c.k)&&'↑→↓←'[c.r]}{label&&<small>{label}</small>}</>:!central&&i>=4&&i<=7?'↔':'+'}</button>
  })}</div>
  <button disabled={!local.length} onClick={()=>{try{localStorage.setItem('ff-layout-v1',JSON.stringify(local));save(local);tell('Modelo salvo neste dispositivo.')}catch{tell('Armazenamento local indisponível.')}}}>Salvar modelo</button>
  <button disabled={!saved.length} onClick={()=>change([...cells.filter(c=>c.lot!==lot),...saved.map(c=>({...c,lot}))])}>Aplicar modelo</button>
@@ -127,7 +133,7 @@ export function PropertiesPanel({onLocateUnit}:{onLocateUnit?:(id:string)=>void}
  <button disabled={!history.length} onClick={()=>{store([...redo,cells]);record(history.slice(0,-1));pick(-1)}}>Desfazer</button>
  <button disabled={!redo.length} onClick={()=>{record([...history,redo[redo.length-1]!]);store(redo.slice(0,-1))}}>Refazer</button>
  </>}
- {!!history.length&&<footer><b>Orçamento · {formatMoney(cost)}</b><p>Saldo disponível após a obra · {formatMoney(cash-cost)}</p><p>Variação de estoque · {Math.round(storageCapacity(draft)-storageCapacity(s))} pts</p><p>{machineSlots(draft)} vagas · {Math.round(storageCapacity(draft))} pontos totais</p>
+ {!!history.length&&<footer><b>Orçamento · {formatMoney(cost)}</b><p>Saldo disponível após a obra · {formatMoney(cash-cost)}</p><p>Após a obra · {machineSlots(draft)} vagas de máquina · {storageAreas(draft).positions.slots} posições de pallets · {points(storageAreas(draft).warehouse.capacity)} pts de insumos</p>
  {error&&<p>{error}</p>}<button className="on" disabled={!!error} onClick={()=>{dispatch({type:'BUILD_PLAN',cells});reset();if(unit)onLocateUnit?.(unit.id)}}>Confirmar obra</button><button onClick={reset}>Descartar</button></footer>}
  </div>
 }
@@ -137,16 +143,16 @@ function useMemoUsage(s:import('../../game/types').GameState,lot:string){
  const parts:string[]=[]
  const bins=materialSlots(s).filter(b=>(b.cell?.lot??home)===lot)
  const pts=(n:number)=>n.toLocaleString('pt-BR',{maximumFractionDigits:1})
- if(bins.length)parts.push('Materiais '+pts(bins.reduce((n,b)=>n+b.used,0))+' / '+pts(bins.reduce((n,b)=>n+b.capacity,0))+' pts')
+ for(const locker of [false,true]){
+   const group=bins.filter(b=>(b.cell?.k==='locker')===locker)
+   if(group.length)parts.push((locker?'Armários ':'Insumos ')+pts(group.reduce((n,b)=>n+b.used,0))+' / '+pts(group.reduce((n,b)=>n+b.capacity,0))+' pts')
+ }
  const picks=shelves(s).map((c,i)=>({c,i})).filter(({c})=>c.lot===lot)
- if(picks.length)parts.push('Kanban '+pts(picks.reduce((n,{i})=>n+volume(s.kanban?.bins[i]??{}),0))+' / '+90*picks.length+' pts')
+ if(picks.length)parts.push('Kanban '+pts(picks.reduce((n,{i})=>n+volume(physicalKanban(s)[i]??{}),0))+' / '+90*picks.length+' pts')
  const installed=inventory(s).filter(c=>c.lot===lot)
  const here=(k:string,p:number[])=>installed.some(c=>c.k===k&&point(c).join()===p.join())
- const racks=floorPlan(s).palletRacks.filter(r=>here('rack',r.point))
- if(racks.length){
- const pallets=expeditionPallets(s).filter(p=>racks.some(r=>r.id===p.rackId))
- parts.push('Acabados '+pallets.reduce((v,p)=>v+p.qty,0)+' un.')
- }
+ const rack=rackByPlant(s).find(r=>r.unit.propertyId===lot)
+ if(rack?.slots)parts.push('Acabados '+rack.occupied+'/'+rack.slots+' posições ocupadas · '+rack.units+' peças')
  if(installed.some(c=>c.k==='bay'))parts.push('Máquinas '+s.equipment.filter((e,i)=>here('bay',equipmentPoint(s,i))).length+' / '+installed.filter(c=>c.k==='bay').length)
  return parts
  },[s,lot])

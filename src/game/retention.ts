@@ -1,3 +1,5 @@
+import {shortDate} from './calendar'
+import {shiftDay} from './schedule'
 import type {Employee,GameState} from './types'
 import {remember,seed} from './attributes'
 import {roleModel} from './content'
@@ -10,6 +12,7 @@ export interface Retention {
   raised?:number
   fatigueDays:number
   absent?:number
+  previousAbsence?:number
   delay:number
   request?:string
   extraFrom?:number
@@ -49,7 +52,7 @@ function clearConcern(r:Retention){
 }
 export function attend(e:Employee,hour:number){
   const r=record(e)
-  r.worked=Math.floor(hour/24)+1
+  r.worked=shiftDay(e,hour)
   r.peak=Math.max(r.peak??0,e.fatigue,e.life?.mental??0)
 }
 export function climateRisk(s:GameState){
@@ -65,6 +68,7 @@ export function review(s:GameState,e:Employee,notify:(message:string)=>void){
   r.fatigueDays=worked && (r.peak??0)>=85?r.fatigueDays+1:0
   r.peak=0
   const missed=r.absent===day-1
+  if(r.absent===undefined)delete r.previousAbsence;else r.previousAbsence=r.absent
   delete r.absent
   if(!worked && !missed && r.extraFrom!==undefined && off>r.extraFrom){
     r.reliefUntil=day+month
@@ -91,7 +95,7 @@ export function review(s:GameState,e:Employee,notify:(message:string)=>void){
   const risk=(overworked?4:0)+(tired?3:0)+(stale&&age>=6*month?severity:0)
   if(!r.notice && roll(e,day,'saida')<risk){
     r.notice=day+3
-    notify(e.name+' pretende sair em 3 dias por '+reason+'. Revise a escala e o salário.')
+    notify(e.name+' pretende sair em '+shortDate(r.notice)+' por '+reason+'. Revise a escala e o salário.')
   }
   r.delay=roll(e,day,'ritmo')<30+10*severity?Math.min(.45,.1*severity):0
   if((stale||tired)&&!e.daysOff?.includes((day-1)%7)&&roll(e,day,'falta')<severity*3){

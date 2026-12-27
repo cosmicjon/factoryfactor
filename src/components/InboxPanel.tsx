@@ -1,3 +1,5 @@
+import {eventDateText} from '../game/calendar'
+import {clockLabel} from '../game/selectors'
 import { useState } from 'react';
 
 import { shortDate } from '../game/calendar';
@@ -167,9 +169,9 @@ export function InboxPanel({onOpen,entries,history}: {history?:boolean;onOpen?:O
                 className={`rounded-md border px-2.5 py-1.5 text-xs ${TONE_STYLES[event.tone]}`}
               >
                 <span className="mr-1.5 font-mono text-[10px] opacity-60">
-                  {shortDate(event.day)} {String(event.hour).padStart(2, '0')}h
+                  {shortDate(event.day)} {clockLabel(event.hour)}
                 </span>
-                {event.message}
+                {eventDateText(event.message)}
               </li>
             ))}
           </ul>

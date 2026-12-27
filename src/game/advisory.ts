@@ -1,3 +1,4 @@
+import {shortDate} from './calendar'
 // Diagnóstico da operação.
 //
 // Este arquivo substitui o antigo "o que os sócios estão dizendo". Aquela tela
@@ -32,6 +33,7 @@ export interface Diagnosis {
  * Leitura do momento da fábrica, por área. Toda frase sai de um número real do
  * estado — nenhuma delas é decorativa, e nenhuma aparece quando não há motivo.
  */
+import {storageAreas} from './warehouse'
 export function operationalDiagnosis(state: GameState): Diagnosis[] {
   const notes: Diagnosis[] = [];
   const week = dre(state, 7);
@@ -143,14 +145,17 @@ export function operationalDiagnosis(state: GameState): Diagnosis[] {
     });
   }
 
-  if (indicators.storagePct > 88) {
-    notes.push({
-      area: 'Produção',
-      tone: 'negativo',
-      message: `O galpão está ${indicators.storagePct.toFixed(0)}% ocupado.`,
-      action: 'Perto de 100% a produção trava por falta de onde guardar. Venda o estoque ou amplie o espaço.',
-    });
-  }
+  const {positions,warehouse}=storageAreas(state)
+  if(positions.free<=positions.slots*.12)notes.push({
+    area:'Produção',tone:'negativo',
+    message:`Porta-paletes · ${positions.free} posições disponíveis de ${positions.slots}.`,
+    action:'Para abrir novos pallets, venda, despache ou instale outro porta-paletes.',
+  })
+  if(warehouse.load>.88)notes.push({
+    area:'Produção',tone:'negativo',
+    message:`Almoxarifado · ${Math.round(warehouse.load*100)}% comprometido com insumos e reservas.`,
+    action:'Confira as compras a caminho antes de instalar outro rack de insumos.',
+  })
 
   // -------------------------------------------------------------- Pessoas
   if (state.employees.length > 0) {
@@ -159,7 +164,7 @@ export function operationalDiagnosis(state: GameState): Diagnosis[] {
       notes.push({
         area: 'Pessoas',
         tone: 'negativo',
-        message: `${primeiro.employee.name} está a ${primeiro.daysLeft} dia(s) de pedir demissão.`,
+        message: `${primeiro.employee.name} pode pedir demissão em ${shortDate(Math.floor(state.hour/24)+1+primeiro.daysLeft)}.`,
         action:
           climate.topIssues[0]?.advice ??
           'Ajuste o salário na ficha da pessoa antes de perder a experiência dela.',

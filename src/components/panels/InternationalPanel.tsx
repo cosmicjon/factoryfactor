@@ -1,3 +1,4 @@
+import {shortDate} from '../../game/calendar'
 import { ItemIcon } from '../ui/ItemIcon';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { MARKETS, market as marketById } from '../../game/content';
@@ -147,7 +148,7 @@ export function InternationalPanel() {
                     <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
                       <ItemIcon id={model.marketId} size={36} /> {model.name}
                     </h4>
-                    <Badge tone="sky">desde o dia {active.enteredDay}</Badge>
+                    <Badge tone="sky">desde {shortDate(active.enteredDay)}</Badge>
                   </div>
                   <div className="mt-2">
                     <Row label="Demanda adicional" value={`${model.demand} u/dia`} />

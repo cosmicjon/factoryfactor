@@ -68,8 +68,8 @@ export function pose(v:Visit,p:number,index:number,line:Visit[]){
  const out=depart?smooth((p-v.stop)/(v.end-v.stop)):0
  const parked=slot>=0
  const shift=parked?spot.shift:0
- const x=parked?spot.x-(spot.x-28.2)*smooth((u-.38)/.62):49-20.8*u
- return {visible:v.held||p<v.end,x:side*(x+20.8*out),z:z+shift*(1-smooth(u/.48)),
+ const x=parked?spot.x-(spot.x-28.2)*smooth((u-.38)/.62):46.85-18.65*u
+ return {visible:v.held||p<v.end,x:side*(x+18.65*out),z:z+shift*(1-smooth(u/.48)),
    yaw:side*(Math.PI/2+Math.sign(shift)*.65*Math.sin(2*Math.PI*u)),
    stage:depart?'Saída':u<1?'Manobra':v.held&&(!Number.isFinite(v.stop)&&v.resume||p>=v.end)?'Pausa':v.bay===1?'Descarga':v.bay===2?'Carga':'Coleta'}
 }
@@ -80,4 +80,16 @@ export function gateOpening(v:Visit,p:number){
    Math.min((p-v.start+.05)/.04,(v.start+.1-p)/.04):0
  const exit=v.held?0:Math.min((p-v.stop+.07)/.04,(v.end+.05-p)/.04)
  return Math.min(1,Math.max(0,arrival,exit))
+}
+
+// The gate manoeuvre ends before the through lane. Project both ends of
+// each hourly segment into the same queue so interpolation preserves gaps.
+export function roadQueue<T extends {id:string,start:number,end:number}>(rows:T[],direction:number){
+ const sorted=[...rows].sort((a,b)=>direction*(b.start-a.start||b.end-a.end)||a.id.localeCompare(b.id))
+ for(let i=1;i<sorted.length;i++){
+   const front=sorted[i-1],back=sorted[i]
+   for(const k of ['start','end'] as const)
+     back[k]=direction*Math.min(direction*back[k],direction*front[k]-4.9)
+ }
+ return sorted
 }

@@ -8,15 +8,21 @@ import {tick} from '../src/game/engine';
 import {reducer} from '../src/game/reducer';
 import {observeHour} from '../src/visual/model';
 import {projectDockHour} from '../src/visual/dock-model';
+for(const [speed,ms] of [[1,32000],[2,8000],[4,4000]]){
+  const clock=new HourClock();
+  assert.equal(clock.begin(8,speed,false,0),ms);
+  assert.equal(clock.minute(8,ms/2),30);
+  assert.equal(clock.progress(8,ms),1);
+}
 const c=new HourClock();
-assert.equal(c.begin(8,1,false,0),16000);
-assert.equal(c.begin(8,2,false,4000),6000);
-c.hold(6000);
+assert.equal(c.begin(8,1,false,0),32000);
+assert.equal(c.begin(8,2,false,8000),6000);
+c.hold(10000);
 assert.equal(c.read(30000),.5);
 assert.equal(c.begin(8,4,false,30000),2000);
 assert.equal(c.read(32000),1);
 assert.equal(c.begin(9,1,true,32000),200);
-assert.equal(c.begin(10,1,false,32200),16000);
+assert.equal(c.begin(10,1,false,32200),32000);
 let a=createInitialState();
 a.tutorialCompleted=true;
 a.paused=a.autoPauseImportant=false;

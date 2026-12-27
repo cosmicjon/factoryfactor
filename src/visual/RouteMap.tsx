@@ -1,3 +1,5 @@
+import {clockLabel} from '../game/selectors'
+import {shortDate} from '../game/calendar'
 import {useEffect,useMemo,useState} from 'react';
 import {Route,Minus,Plus,Pause,Play,RotateCcw,X} from 'lucide-react';
 import type {GameState} from '../game/types';
@@ -67,6 +69,6 @@ export function RouteMap({s,frame,close}:{s:GameState;frame:Frame;close?:()=>voi
  </article>
  <aside><button aria-pressed={layer===-1} onClick={()=>change(-1)}>Todos os trajetos</button>
  {layers.map(([name,sub,c],i)=><button key={name} disabled={!paths.some(r=>r.layer===i)} aria-pressed={layer===i} onClick={()=>change(i)}><i style={{background:c}}/><span>{name}<small>{sub}</small></span></button>)}
- <p>{overview?'Exemplo de rotas possíveis. Os dois destinos da produção são alternativas.':'Dia '+(Math.floor(frame.hour/24)+1)+' · '+String(frame.hour%24).padStart(2,'0')+'h. Traçados aproximados da cena, com a partida pausada.'} Linhas tracejadas indicam acesso e retorno.</p></aside>
+ <p>{overview?'Exemplo de rotas possíveis. Os dois destinos da produção são alternativas.':shortDate(Math.floor(frame.hour/24)+1)+' · '+clockLabel(frame.hour)+'. Traçados aproximados da cena, com a partida pausada.'} Linhas tracejadas indicam acesso e retorno.</p></aside>
  </div></section>
 }

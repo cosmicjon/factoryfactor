@@ -1,3 +1,6 @@
+import {recordCareer} from './achievements'
+import {shortDate} from './calendar'
+import {bayOrder,detachMachine,salePrice} from './machine-sales'
 import {storageProblem} from './warehouse'
 import {configure,reconcile,type Mode} from './kanban'
 import {adjustPay} from './retention'
@@ -44,7 +47,9 @@ import { generateProposals } from './contracts';
 import { type RackExpansion } from './storage-expansion';
 import { blueprint, missingForBlueprint } from './blueprints';
 import { channelCooldown, recruitmentChannel, searchCandidates } from './candidates';
-import { canDelegate, delegationArea } from './delegation';
+import {roles as jobRoles} from './movement'
+import {reconcileAssignments} from './assignments'
+import { DELEGATION_AREAS, delegationArea } from './delegation';
 import {quote,problem,connected,plot,type Cell,inventory,home} from "./modular";
 import { machineSlots, plannedState } from './properties';
 import { createInitialState } from './initialState';
@@ -53,7 +58,7 @@ import { clamp, dayOf, equipmentReport, formatMoney, isUnlocked, storageUsed, st
 import { watching, watchedJobs, TUTORIAL_STEPS } from './tutorial';
 import { availableCash } from './selectors';
 import { BANKRUPTCY_FLOOR } from './engine';
-import { applyMarketAction, type MarketAction } from './market/marketReducer';
+
 import type {
   DelegationAreaId,
   GameState,
@@ -101,7 +106,8 @@ export type GameAction = WorkforceAction
   | { type: 'SET_EQUIPMENT_SPEED'; equipmentId: string; speed: number }
   | { type: 'SET_NIGHT_SHIFT'; equipmentId: string; enabled: boolean }
   | { type: 'MAINTAIN_EQUIPMENT'; equipmentId: string }
-  | { type: 'BUY_EQUIPMENT'; modelId: string }
+  | { type: 'REMOVE_EQUIPMENT'; equipmentId:string; mode:'sell'|'discard'; amount:number }
+  | { type: 'BUY_EQUIPMENT'; modelId: string; bay?:number }
   | { type: 'BUY_TOOL'; modelId: string }
   | { type: 'INSTALL_TOOL'; toolId: string; equipmentId: string }
   | { type: 'UNINSTALL_TOOL'; toolId: string }
@@ -111,6 +117,7 @@ export type GameAction = WorkforceAction
   | { type: 'SET_STRATEGY'; patch: Partial<SalesStrategy> }
   | { type: 'REFRESH_CONTRACTS' }
   | { type: 'ACCEPT_CONTRACT'; contractId: string; terms?: NegotiableTerms }
+  | { type:'SET_AREA_LEAD'; area:DelegationAreaId; employeeId:string }
   | { type: 'SET_DELEGATION'; area: DelegationAreaId; enabled: boolean }
   | { type: 'BUY_VEHICLE' }
   | { type: 'SERVICE_VEHICLE'; vehicleId: string }
@@ -130,7 +137,7 @@ export type GameAction = WorkforceAction
   | { type: 'START_INITIATIVE'; initiativeId: string }
   | { type: 'LOAD_STATE'; state: GameState }
   | { type: 'RESET_GAME' }
-  | (MarketAction & { type: string });
+  ;
 
 import { LAB_COST } from './content';
 const VEHICLE_PRICE = 38000;
@@ -284,7 +291,18 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'SET_FORKLIFT':
       state.forklifts={...(state.forklifts??{gas:true,electric:true}),[action.kind]:action.enabled};
       return true;
-    case 'SET_MOVEMENT_LEAD': state.movementLeads={...state.movementLeads,[action.job]:action.employeeId};return true;
+    case 'SET_MOVEMENT_LEAD': {
+      const allowed=jobRoles[action.job];
+      if(!Array.isArray(allowed)||action.employeeId&&!state.employees.some(e=>e.id===action.employeeId&&allowed.includes(e.role)))return false;
+      state.movementLeads={...state.movementLeads,[action.job]:action.employeeId};
+      return true;
+    }
+    case 'SET_AREA_LEAD': {
+      const area=DELEGATION_AREAS.find(a=>a.id===action.area);
+      if(!area||action.employeeId&&!state.employees.some(e=>e.id===action.employeeId&&e.role===area.role))return false;
+      state.areaLeads={...state.areaLeads,[action.area]:action.employeeId};
+      return true;
+    }
     case 'SET_PERIOD':return changePeriod(state,action.group,action.period)
     case 'SET_AUTO_PAUSE': state.autoPauseImportant=action.enabled; return true;
     case 'SKIP_TO_MORNING': {
@@ -292,7 +310,7 @@ function apply(state: GameState, action: GameAction): boolean {
       if(h>=8&&h<18)return false;
       state.skipUntilHour=state.hour+(h<8?8-h:32-h);state.paused=false;return true;
     }
-    case 'TOGGLE_DAY_OFF': case 'SET_BREAK':
+    case 'TOGGLE_DAY_OFF': case 'SET_BREAK': case 'SET_SHIFT':
       applyWorkforce(state,action);
       return true;
     case 'CREATE_MANUFACTURING_ORDER': case 'CANCEL_MANUFACTURING_ORDER': case 'SET_MANUFACTURING_MODE': case 'DECIDE_OVERTIME': case 'CHANGE_ROLE': case 'PROMOTE_EMPLOYEE':
@@ -355,8 +373,8 @@ function apply(state: GameState, action: GameAction): boolean {
       pushEvent(
         state,
         action.enabled
-          ? `${model.name} passa a rodar 24h. Fora das 8h às 18h a hora do operador custa 60% a mais e cansa muito mais rápido.`
-          : `${model.name} volta a rodar só das 8h às 18h. A equipe descansa à noite.`,
+          ? `${model.name} pode estender o turno comercial com adicional de 60%. Os demais turnos seguem a escala.`
+          : `${model.name} volta a seguir os turnos da equipe.`,
         action.enabled ? 'alerta' : 'info',
       );
       return true;
@@ -365,6 +383,25 @@ function apply(state: GameState, action: GameAction): boolean {
     case 'MAINTAIN_EQUIPMENT':
       return serviceEquipment(state, action.equipmentId);
 
+    case 'REMOVE_EQUIPMENT': {
+      const eq=state.equipment.find(e=>e.id===action.equipmentId);
+      if(!eq||!['sell','discard'].includes(action.mode))return false;
+      const sale=action.mode==='sell';
+      const amount=sale?salePrice(eq):0;
+      if(action.amount!==amount||(sale&&!(amount>0))){
+        pushEvent(state,'Confira o valor atualizado da máquina antes de confirmar.','erro');
+        return false;
+      }
+      const bay=bayOrder(state)[state.equipment.indexOf(eq)];
+      if(!detachMachine(state,eq)){
+        pushEvent(state,'Desligue a máquina ou aguarde o fim da manutenção.','erro');
+        return false;
+      }
+      const name=equipmentModel(eq.modelId).name;
+      if(sale)post(state,'investimento','Revenda de máquina — '+name,amount,'caixa');
+      pushEvent(state,name+(sale?' vendida por '+formatMoney(amount):' descartada')+'. Vaga '+(bay+1)+' liberada.','sucesso');
+      return true;
+    }
     case 'BUY_EQUIPMENT': {
       const model = equipmentModel(action.modelId);
       // Máquina ocupa chão. Antes cabiam vinte prensas num barracão de 900
@@ -381,6 +418,14 @@ function apply(state: GameState, action: GameAction): boolean {
         return false;
       }
       if (!afford(state, model.price, `comprar ${model.name}`)) return false;
+      const order=bayOrder(state),next=state.equipment.length;
+      const index=action.bay===undefined?next:order.indexOf(action.bay);
+      if(index<next){
+        pushEvent(state,'Escolha uma vaga livre para a máquina.','erro');
+        return false;
+      }
+      [order[next],order[index]]=[order[index],order[next]];
+      state.slotOrder=order;
       post(state, 'investimento', `Aquisição — ${model.name}`, -model.price);
       state.equipment.push({
         id: uid('eq'),
@@ -395,7 +440,7 @@ function apply(state: GameState, action: GameAction): boolean {
         nightShift: false,
         resumeAfterMaintenance: false,
       });
-      pushEvent(state, `${model.name} instalada no galpão. Aloque operadores para ligar.`, 'sucesso');
+      pushEvent(state, `${model.name} instalada na vaga ${order[next]+1}. Aloque operadores para ligar.`, 'sucesso');
       return true;
     }
 
@@ -525,8 +570,7 @@ function apply(state: GameState, action: GameAction): boolean {
       if (espera > 0) {
         pushEvent(
           state,
-          `${model.name}: a busca anterior ainda está em andamento. Faltam ${espera} dia(s) ` +
-            'para acionar este canal de novo.',
+          `${model.name}: nova busca disponível em ${shortDate(day+espera)}.`,
           'erro',
         );
         return false;
@@ -650,19 +694,13 @@ function apply(state: GameState, action: GameAction): boolean {
 
     case 'SET_DELEGATION': {
       const area = delegationArea(action.area);
-      if (action.enabled && !canDelegate(state, action.area)) {
-        pushEvent(
-          state,
-          `Para delegar ${area.name.toLowerCase()} é preciso ter um ${roleModel(area.role).name} na equipe.`,
-          'erro',
-        );
-        return false;
-      }
+      if(!DELEGATION_AREAS.some(a=>a.id===action.area))return false;
+      const staffed=state.employees.some(e=>e.role===area.role);
       state.delegation = { ...state.delegation, [action.area]: action.enabled };
       pushEvent(
         state,
         action.enabled
-          ? `${area.name} agora roda no automático. ${area.limit}`
+          ? staffed ? `${area.name} delegada. ${area.limit}` : `${area.name} aguardando contratação de ${roleModel(area.role).name}.`
           : `${area.name} voltou para as suas mãos.`,
         'info',
       );
@@ -868,7 +906,7 @@ function apply(state: GameState, action: GameAction): boolean {
       state.activeInitiatives.push({ initiativeId: model.initiativeId, progress: 0 });
       pushEvent(
         state,
-        `"${model.name}" iniciada. Implantação em ${model.implementationDays} dias.`,
+        `"${model.name}" iniciada. Implantação prevista para ${shortDate(dayOf(state.hour)+model.implementationDays)}.`,
         'sucesso',
       );
       return true;
@@ -879,7 +917,10 @@ function apply(state: GameState, action: GameAction): boolean {
   }
 }
 
+import {suspended} from './licensing'
 export function reducer(state: GameState, action: GameAction): GameState {
+  if(suspended(state)&&action.type!=='RESET_GAME'&&action.type!=='LOAD_STATE')
+    return state.paused?state:{...state,paused:true,skipUntilHour:undefined}
   if (state.cash < BANKRUPTCY_FLOOR && action.type!=='RESET_GAME' && action.type!=='LOAD_STATE')
     return state.paused ? state : {...state,paused:true,skipUntilHour:undefined};
   if(action.type==='PICKUP_CLOSE'){
@@ -905,16 +946,13 @@ export function reducer(state: GameState, action: GameAction): GameState {
 
   const draft: GameState = structuredClone(state);
 
-  // Ações de mercado (MP_*, SET_AUTO_SELL) têm o próprio reducer.
-  if (action.type.startsWith('MP_') || action.type === 'SET_AUTO_SELL') {
-    applyMarketAction(draft, action as unknown as MarketAction);
-    return draft;
-  }
-
   const ok = apply(draft, action);
+  if(ok && ['HIRE','FIRE','CHANGE_ROLE','PROMOTE_EMPLOYEE','SET_DELEGATION','SET_AREA_LEAD','SET_MOVEMENT_LEAD'].includes(action.type))
+    reconcileAssignments(draft);
   if (ok) checkSupply(draft);
   if (ok && !draft.tutorialCompleted) guideAction(draft, action);
   // Mesmo em falha o draft volta: `apply` registrou o evento explicando o motivo.
+  if(ok) recordCareer(draft,pushEvent)
   return draft;
 }
 

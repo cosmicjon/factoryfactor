@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {createInitialState} from '../src/game/initialState'
-import {activity,beginMoves,schedule,finishMoves} from '../src/game/movement'
+import {activity,beginMoves,schedule,finishMoves,onDuty} from '../src/game/movement'
 import {preparePeople,finishPeople} from '../src/game/people'
 import type {Employee} from '../src/game/types'
 
@@ -15,7 +15,7 @@ function simulate(help:boolean){
  for(let i=0;i<24*30;i++){
    s.hour=i+8
    preparePeople(s);beginMoves(s)
-   if(s.hour%24>=8&&s.hour%24<18){
+   if(onDuty(s,e)&&!e.life?.training){
      if(e.life?.pause)pauses++
      else {
        assert.ok(schedule(s,[{...lot,job:'material'},{...lot,job:'producao'}],'eq-1',{op:30}))

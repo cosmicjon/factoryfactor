@@ -1,3 +1,7 @@
+import {provider} from '../src/game/licensing'
+// Long-run sandbox fixture, independent of the free operating limit.
+const free=provider.read
+provider.read=()=> 'Bronze'
 import assert from 'node:assert/strict'
 import {createInitialState} from '../src/game/initialState'
 import {adjustPay,attend,review,climateRisk,ceiling} from '../src/game/retention'
@@ -137,3 +141,5 @@ for(let d=0;d<60;d++){
 }
 assert(errors>0)
 console.log('PASS operational errors',errors)
+
+provider.read=free

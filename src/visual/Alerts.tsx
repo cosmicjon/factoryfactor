@@ -34,7 +34,7 @@ export function Alerts({items,events,sound,open,history,compact}:{
     known.current=new Set(items.map(keyOf));
     const recent=events.slice(0,Math.max(0,events.findIndex(e=>e.id===last.current)));
     last.current=events[0]?.id;
-    const milestones=recent.filter(e=>/^Primeira (produção|venda)/.test(e.message)).reverse();
+    const milestones=recent.filter(e=>/^(Primeira (produção|venda)|Conquista ·)/.test(e.message)).reverse();
     const warning=recent.find(e=>e.tone==='erro'||e.tone==='alerta');
     const receipt=recent.find(e=>/^(Pedido|Reposição automática) de /.test(e.message));
     const message=milestones.map(e=>e.message).join(' ') || warning?.message || receipt?.message;

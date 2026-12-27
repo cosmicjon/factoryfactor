@@ -1,4 +1,4 @@
-import {dayOff} from './schedule'
+import {scheduled} from './schedule'
 import {effective} from './attributes'
 // Piloto automático por área.
 //
@@ -57,6 +57,16 @@ export const DELEGATION_AREAS: DelegationArea[] = [
       'Experiência alta escolhe o melhor candidato pelo que ele entrega por real; experiência baixa contrata o primeiro que aparece.',
   },
   {
+    id:'financeiro',name:'Controle financeiro',role:'supervisor',
+    what:'Confere os compromissos e aponta se o saldo projetado fica abaixo da reserva.',
+    limit:'Os empréstimos, investimentos e períodos de fechamento continuam com a direção.',
+    skillEffect:'Mais experiência permite informar o menor saldo projetado.',
+  },{
+    id:'exterior',name:'Mercados internacionais',role:'vendedor',
+    what:'Revisa os custos diários dos mercados ativos e identifica o mais caro.',
+    limit:'A entrada e a saída de mercados dependem da direção.',
+    skillEffect:'Mais experiência permite detalhar custos e identificar o maior gasto.',
+  },{
     id:'marketing',name:'Marketing',role:'vendedor',what:'Ajusta a divulgação de campanhas ativas ou da verba mensal aprovada.',limit:'Não compra campanhas nem aumenta a verba.',skillEffect:'Melhor execução amplia a procura local no dia.',
   },{
     id:'sustentabilidade',name:'Sustentabilidade',role:'supervisor',what:'Acompanha a implantação de uma iniciativa ativa por dia.',limit:'Não aprova novos investimentos.',skillEffect:'A experiência acelera a implantação e melhora o relatório.',
@@ -78,23 +88,22 @@ export const DELEGATION_AREAS: DelegationArea[] = [
 export const delegationArea = (id: DelegationAreaId): DelegationArea =>
   DELEGATION_AREAS.find((a) => a.id === id) ?? DELEGATION_AREAS[0];
 
-/**
- * Quem responde pela área: entre os contratados no cargo certo, o mais
- * experiente. Trocar de pessoa muda o desempenho no dia seguinte.
- */
-export function delegateFor(state: GameState, id: DelegationAreaId): Employee | null {
-  const role = delegationArea(id).role;
-  const people = state.employees.filter((e) => e.role === role&&!dayOff(e,state.hour)&&!e.life?.pause);
-  if (people.length === 0) return null;
-  return people.reduce((best, e) => (effective(e) > effective(best) ? e : best), people[0]);
+// A preference survives temporary absence. Only permanent changes clear it.
+export function delegateFor(state:GameState,id:DelegationAreaId,busy?:ReadonlySet<string>):Employee|null {
+  const role=delegationArea(id).role;
+  const preferred=state.areaLeads?.[id];
+  let best:Employee|null=null;
+  for(const e of state.employees){
+    if(e.role!==role || busy?.has(e.id) || !scheduled(e,state.hour) || e.life?.pause || e.life?.training)continue;
+    if(e.id===preferred)return e;
+    if(!best || effective(e)>effective(best))best=e;
+  }
+  return best;
 }
-
-export const canDelegate = (state: GameState, id: DelegationAreaId): boolean =>
-  delegateFor(state, id) !== null;
-
-/** A área está de fato no automático: ligada pelo jogador e com gente para tocar. */
-export const isDelegated = (state: GameState, id: DelegationAreaId): boolean =>
-  Boolean(state.delegation?.[id]) && canDelegate(state, id);
+export const canDelegate=(s:GameState,id:DelegationAreaId)=>
+  s.employees.some(e=>e.role===delegationArea(id).role);
+export const isDelegated=(s:GameState,id:DelegationAreaId)=>
+  Boolean(s.delegation?.[id]) && !!delegateFor(s,id);
 
 // ------------------------------------------------------------------ Desempenho
 

@@ -24,7 +24,7 @@ class TestDocument extends EventTarget {
   activeElement = null;
 }
 const testWindow = new TestWindow(), testDocument = new TestDocument();
-Object.assign(globalThis, { window: testWindow, document: testDocument, localStorage: {
+Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, window: testWindow, document: testDocument, localStorage: {
   getItem: (key: string) => storage.get(key) ?? null,
   setItem: (key: string, value: string) => { if (key === failNextWrite) { failNextWrite = null; throw new Error('Simulated write failure'); } writes++; storage.set(key, value); },
   removeItem: (key: string) => { writes++; storage.delete(key); },
@@ -57,7 +57,7 @@ async function run() {
   assert.equal(state().paused, true);
   assert.equal(timers.size, 0);
   await click(app.root.findByProps({ 'aria-label': 'Retomar relógio' }));
-  assert.equal([...timers.values()][0].ms, 16000);
+  assert.equal([...timers.values()][0].ms, 32000);
   await tickOnce();
   const running = state();
   await menu();
@@ -71,7 +71,7 @@ async function run() {
   await click(button('Voltar ao menu'));
   await click(button('Continue'));
   assert.deepEqual(state(), running, 'Continue preserves the original state and chosen pause/speed');
-  assert.ok([...timers.values()][0].ms > 15000 && [...timers.values()][0].ms <= 16000, 'new-game speed preference must not affect an existing game');
+  assert.ok([...timers.values()][0].ms > 31000 && [...timers.values()][0].ms <= 32000, 'new-game speed preference must not affect an existing game');
   assert.equal(scene().props.command.type, 'top');
   assert.equal(scene().props.labels, false);
 
@@ -92,32 +92,21 @@ async function run() {
   await click(button('Continue'));
   assert.deepEqual(state(), running);
 
-  // Tutorial stays resumable in memory, then skipping it enables the original
-  // persistence without replaying purchasing, recruitment or production.
+  // The tutorial is hidden. Verify new-game settings without changing Continue.
   await menu();
-  await click(button('Tutorial'));
-  await click(button('Iniciar tutorial'));
-  assert.equal(state().tutorialCompleted, false);
-  assert.equal(state().speed, 4);
-  assert.equal(readSession(), null);
-  await click(button('Entendi'));
-  const partial = state();
-  await menu();
-  await click(button('Continue'));
-  assert.deepEqual(state(), partial, 'menu preserves a tutorial that is not saved yet');
-  await click(button('Pular tutorial e assumir'));
-  assert.equal(state().tutorialCompleted, true);
-  assert.equal(state().persistenceEnabled, true);
-  assert.equal(state().cash, partial.cash);
-  assert.deepEqual(state().stock, partial.stock);
-  assert.deepEqual(state().employees, partial.employees);
-  assert.deepEqual(readSession(), state());
-  assert.equal(timers.size, 0, 'skipping a paused tutorial keeps the clock paused');
+  assert.equal(button('Tutorial'),undefined);
+  await click(button('Novo Jogo'));
+  await click(button('Iniciar novo jogo'));
+  assert.equal(state().tutorialCompleted,true);
+  assert.equal(state().speed,4);
+  assert.equal(timers.size,0);
+  await click(app.root.findByProps({ 'aria-label': 'Retomar relógio' }));
+  assert.equal([...timers.values()][0].ms,4000);
   await act(async () => app.unmount());
 
   // Continue an actual persisted night queue. The frame hook stays alive while
   // game UI is unmounted in menu/settings/exit, so its lots cannot vanish.
-  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, employees:[worker()], paused: false, spotDemandRemainders:{'sup-100':0.99}, finishedGoods: { 'sup-100': 80 } };
+  const night = { ...createSession('new', DEFAULT_SETTINGS), hour: 20, spotDemandRemainderPrices:{'sup-100':4200}, employees:[worker()], paused: false, spotDemandRemainders:{'sup-100':0.99}, finishedGoods: { 'sup-100': 80 } };
   const queue = [{ productId: 'sup-100', label: 'SUP-100', qty: 7.125, soldAtHour: 19 }];
   assert.equal(saveSession(night, queue), 'saved');
   await mount();
@@ -157,7 +146,7 @@ async function run() {
   assert.equal(app.root.findAllByType(FactoryGame).length, 0);
   await act(async () => app.unmount());
   assert.equal(timers.size, 0);
-  console.log(JSON.stringify({ passed: true, cases: ['idle launch', 'new game skips tutorial', 'clock suspended in menu/settings/exit', 'same-state Continue', 'settings take effect', 'restart confirmation and cancel', 'exit return', 'tutorial resume in memory', 'in-game skip enables saving', 'night queue across menu', 'pagehide checkpoint', 'save failure and retry', 'Escape shortcut'], mountedReact: true, browserReview: false }, null, 2));
+  console.log(JSON.stringify({ passed: true, cases: ['idle launch', 'new game skips tutorial', 'clock suspended in menu/settings/exit', 'same-state Continue', 'settings take effect', 'restart confirmation and cancel', 'exit return', 'tutorial hidden', 'fast preset timer', 'night queue across menu', 'pagehide checkpoint', 'save failure and retry', 'Escape shortcut'], mountedReact: true, browserReview: false }, null, 2));
 }
 // React 18 act retains MessagePorts under Node 24. Every mount is unmounted and
 // the interval map is asserted empty before terminating the test process.

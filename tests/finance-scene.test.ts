@@ -71,13 +71,13 @@ const desk = new FinanceScene({ box, cylinder: (g, x, y, z, r, h, color) => box(
 });
 desk.update(null, before); assert.equal(desk.packets.length, 0);
 desk.update(before, after); assert.equal(desk.packets.length, 3, 'cash in, cash out and noncash document');
-desk.animate(1, false, 1, false); const position = desk.packets[0].group.position.clone();
+desk.animate(2, false, 1, false); const position = desk.packets[0].group.position.clone();
 assert.ok(position.distanceTo(desk.packets[0].from) > .01, 'money should move toward the desk');
 desk.animate(1, true, 4, false); near(desk.age, 1); assert.deepEqual(desk.packets[0].group.position, position);
 desk.update(after, structuredClone(after)); near(desk.age, 1, 'unrelated rerender must not restart animation');
 desk.animate(.5, false, 4, false); near(desk.age, 3);
 desk.animate(1, false, 4, true); near(desk.age, 3, 'hidden scene does not advance');
-desk.animate(3, false, 1, false); assert.ok(desk.packets.every(packet => !packet.group.visible));
+desk.animate(6, false, 1, false); assert.ok(desk.packets.every(packet => !packet.group.visible));
 assert.ok(desk.notices.every(notice => notice.userData.active === false), 'brief notices expire');
 desk.update(after, balanced); assert.equal(desk.packets.length, 2);
 desk.update(balanced, createInitialState()); assert.equal(desk.packets.length, 0); assert.equal(desk.notices.length, 0);

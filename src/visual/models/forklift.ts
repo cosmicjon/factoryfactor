@@ -62,11 +62,16 @@ export class ForkliftFleetManager {
     if(rig.mast && loadHeight!==undefined)rig.mast.position.y=Math.max(0,loadHeight-.06);
   }
 
-  retainOnly(activeIds: Set<string>): void {
-    for (const [id, rig] of this.active) {
-      if (activeIds.has(id)) continue;
-      this.layer.remove(rig.root);
-      this.active.delete(id);
+  // Keep the vehicle transform and identity when the GLB replaces its placeholder.
+  refreshModels(): void {
+    for (const rig of this.active.values()) {
+      if (rig.root.getObjectByName('cargo_slot')) continue;
+      const model = createForkliftRig();
+      if (!model.root.getObjectByName('cargo_slot')) continue;
+      rig.root.clear();
+      rig.root.add(model.root);
+      rig.wheels = model.wheels;
+      rig.mast = model.mast;
     }
   }
 

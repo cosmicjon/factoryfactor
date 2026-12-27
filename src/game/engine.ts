@@ -1,6 +1,8 @@
-import { scheduled, dayOff } from './schedule';
+import {initCareer,recordCareer} from './achievements'
+import { scheduled, dayOff,commercial } from './schedule';
+import {reconcileAssignments,restorePosts} from './assignments'
 import {administer} from './administration'
-import {fits,storageAreas} from './warehouse'
+import {fits,outputRoom,billableStorage} from './warehouse'
 import {refill,stored,withdraw,reconcile} from './kanban'
 import {preparePeople,finishPeople,departure} from './people'
 import {review,adjustPay,climateRisk} from './retention'
@@ -93,11 +95,9 @@ import {
   demandFor, counterPrice,
   equipmentReport,
   finishedTotal,
-  isDayShift, isRunningNow,
+  clockLabel, isDayShift, isRunningNow,
   plantQuality,
   roleCount,
-  storageCapacity,
-  storageUsed,
   techEffects,
   unitMaterialCost,
 } from './selectors';
@@ -124,7 +124,7 @@ const nextId = uid;
 type Shortage = {itemId:string;product:string;hour:number;arrival?:number};
 type Projection = {usage:Record<string,number>; risks:Shortage[]};
 const simulations=new WeakMap<GameState,Projection>();
-export const atHour=(hour:number)=>`D${dayOf(hour)} · ${String(hour%24).padStart(2,'0')}h`;
+export const atHour=(hour:number)=>closingDate(dayOf(hour))+' · '+clockLabel(hour);
 
 // Run the same scheduling, fractional work and sales on a disposable copy.
 // Assume sufficient inputs for planned demand, but track real receipts separately.
@@ -193,7 +193,8 @@ export function pushEvent(
   state.events = [event, ...state.events].slice(0, 60);
 }
 
-import {accrue,setup,closeDue,range,supervisor,outlook,type Group} from './closing'
+import {stage,losses} from './licensing'
+import {accrue,book,closeDue,range,supervisor,outlook,type Group} from './closing'
 import {shortDate as closingDate} from './calendar'
 // The hourly simulation ending at midnight belongs to the day just completed.
 // Cash paid at that boundary is dated 00h of the new calendar day.
@@ -402,21 +403,25 @@ export function assignOperator(
   equipmentId: string | null,
 ): boolean {
   const employee = state.employees.find((e) => e.id === employeeId);
-  if (!employee) return false;
-  for (const eq of state.equipment) {
-    eq.operators = eq.operators.filter((id) => id !== employee.id);
+  if (!employee || employee.role!=='operador') return false;
+  const eq=state.equipment.find(q=>q.id===equipmentId);
+  if(equipmentId!==null&&!eq)return false;
+  if(eq){
+    const model=equipmentModel(eq.modelId);
+    if(!eq.operators.includes(employeeId)&&eq.operators.length>=model.operatorsRequired){
+      pushEvent(state, model.name+' já tem a equipe completa.', 'alerta');
+      return false;
+    }
   }
-  employee.station = equipmentId;
-  if (!equipmentId) return true;
-
-  const eq = state.equipment.find((e) => e.id === equipmentId);
-  if (!eq) return false;
-  const model = equipmentModel(eq.modelId);
-  if (eq.operators.length >= model.operatorsRequired) {
-    pushEvent(state, `${model.name} já tem a equipe completa.`, 'alerta');
-    employee.station = null;
-    return false;
+  if(eq?.operators.includes(employeeId))return true;
+  for(const machine of state.equipment){
+    if(!machine.operators.includes(employeeId))continue;
+    machine.operators=machine.operators.filter(id=>id!==employeeId);
+    if(machine.operators.length<equipmentModel(machine.modelId).operatorsRequired&&machine.status==='operando')machine.status='parado';
   }
+  if(state.postCovers)state.postCovers=state.postCovers.filter(c=>c.owner!==employeeId&&c.cover!==employeeId);
+  employee.station=equipmentId;
+  if(!eq)return true;
   eq.operators.push(employee.id);
   return true;
 }
@@ -686,7 +691,7 @@ export function takeLoan(
   pushEvent(
     state,
     `${lender.name} liberou ${formatBRL(amount)}. Serão ${termMonths} parcelas de ` +
-      `${formatBRL(installment)}, a primeira em ${DAYS_PER_MONTH} dias. ` +
+      `${formatBRL(installment)}, a primeira em ${closingDate(dayOf(state.hour)+DAYS_PER_MONTH)}. ` +
       `Taxa de abertura de ${formatBRL(fee)} no próximo fechamento de taxas.`,
     'sucesso',
   );
@@ -1028,8 +1033,8 @@ function processShipments(state: GameState): void {
         });
         pushEvent(
           state,
-          `${contract.client} recebeu a carga em consignação. ${formatBRL(value)} entram no dia ` +
-            `${dayOf(state.hour) + settlement} — até lá o dinheiro é seu só no papel.`,
+          `${contract.client} recebeu a carga em consignação. ${formatBRL(value)} entram em ` +
+            `${closingDate(dayOf(state.hour) + settlement)} — até lá o dinheiro é seu só no papel.`,
           'alerta',
         );
       } else {
@@ -1079,8 +1084,9 @@ function processProduction(state: GameState): void {
 
 
   const tech = techEffects(state);
-  const saving = 1 - tech.materialSaving;
-  const spaceLeft = storageAreas(state).production.free+1e-8;
+  const waste=losses(state)
+  const saving = (1 - tech.materialSaving)*(1+waste.scrap);
+
   let capacityBudget = 0;
 
   for (const eq of state.equipment) {
@@ -1099,7 +1105,7 @@ function processProduction(state: GameState): void {
         'sucesso',
       );
     }
-    if (!products.length || !runningNow(state, eq) || state.employees.some(e=>e.life?.pause&&eq.operators.includes(e.id))) continue;
+    if (!products.length || !runningNow(state, eq) || state.employees.some(e=>(e.life?.pause||e.life?.training)&&eq.operators.includes(e.id))) continue;
 
     const report = equipmentReport(state, eq);
     if (report.blocker) {
@@ -1111,7 +1117,7 @@ function processProduction(state: GameState): void {
     capacityBudget += report.capacity;
     eq.hoursRun += 1;
     eq.integrity = clamp(eq.integrity - report.wearPerHour, 0, 100);
-    provision(state, 'energia', `Energia — ${report.model.name}`, -report.energyPerHour);
+    provision(state, 'energia', `Conta de luz — ${report.model.name}`, -report.energyPerHour*waste.power);
 
     for (const id of eq.tools) {
       const tool = state.tools.find((t) => t.id === id);
@@ -1140,8 +1146,8 @@ function processProduction(state: GameState): void {
     if(eq.status==='operando')capacityByMachine.push({id:eq.id,left:report.capacity,capacity:report.capacity,name:report.model.name});
   }
 
-  if (capacityBudget <= 0 || spaceLeft < .8) {
-    for(const o of openOrders(state))waitFor(state,{job:'material',key:o.id,label:state.products.find(p=>p.id===o.productId)?.name??o.productId,qty:o.quantity-o.produced},spaceLeft<.8?'Porta-pallets sem espaço':'Aguarda máquina e operador em turno');
+  if (capacityBudget <= 0) {
+    for(const o of openOrders(state))waitFor(state,{job:'material',key:o.id,label:state.products.find(p=>p.id===o.productId)?.name??o.productId,qty:o.quantity-o.produced},'Aguarda máquina e operador em turno');
     return;
   }
 
@@ -1205,7 +1211,7 @@ function processProduction(state: GameState): void {
       : capacityBudget;
     if (allowance <= 0) continue;
     const byCapacity = allowance / product.machineLoad;
-    const bySpace = (spaceLeft - produced * 0.8) / 0.8;
+    const bySpace=outputRoom(state,product.id,Math.ceil(Math.min(remaining[index],byCapacity+1)));
 
     let byMaterial = Infinity;
     for (const line of product.bom) {
@@ -1279,7 +1285,10 @@ function processProduction(state: GameState): void {
     if (units < 0.000001) {
       // Só a primeira passada avisa: a segunda existe apenas para reaproveitar sobra.
       if (!firstPass) continue;
-      if (byMaterial < 1) {
+      if(bySpace<1){
+        waitFor(state,{job:'material',key:product.id,label:product.name,qty:Math.ceil(remaining[index])},'Sem posição para novo pallet')
+        if(state.hour%6===0)pushEvent(state,product.name+' aguarda posição. Despache, venda ou instale um porta-paletes.','alerta')
+      } else if (byMaterial < 1) {
         const missing = product.bom
           .filter((l) => (state.stock.find((s) => s.itemId === l.itemId)?.qty ?? 0) < l.qty * saving)
           .map((l) => itemModel(l.itemId).name);
@@ -1294,13 +1303,6 @@ function processProduction(state: GameState): void {
             'erro',
           );
         }
-      } else if (bySpace < 1 && state.hour % 6 === 0) {
-        pushEvent(
-          state,
-          'Galpão cheio: não há mais onde guardar peça pronta e a produção parou. ' +
-            'Venda o que está estocado ou amplie o espaço.',
-          'alerta',
-        );
       }
       continue;
     }
@@ -1321,7 +1323,9 @@ function processProduction(state: GameState): void {
       withdraw(state,line.itemId,line.qty*saving,product.id,firstMove);
       consumeStock(state, line.itemId, used);
     }
-    post(state, 'cmv', `Material aplicado — ${product.sku}`, -consumedCost, 'resultado');
+    const base=consumedCost/(1+waste.scrap)
+    post(state, 'cmv', `Material aplicado — ${product.sku}`, -base, 'resultado');
+    post(state,'sucata','Sobras de produção · '+product.sku,base-consumedCost,'resultado');
 
     const error = climate>0 && seed(product.id+'|'+state.hour+'|'+produced)%100 < (climate===2?9:3);
     const quality=error?Math.max(0,nominalQuality-6*climate):nominalQuality;
@@ -1402,7 +1406,7 @@ function processSpotSales(state: GameState): void {
     if(!requested)continue;
     orders[key]=requested;
     if(quotes[0].arrival!>state.hour*60){
-      waitFor(state,{key,label:product.name,qty:requested,job:'venda'},'Retirada agendada às 08h');
+      waitFor(state,{key,label:product.name,qty:requested,job:'venda'},'Retirada agendada às 08:00');
       continue;
     }
     let capacity=40;
@@ -1458,17 +1462,11 @@ function processSpotSales(state: GameState): void {
 // -------------------------------------------------------------- Custos horários
 
 function processHourlyCosts(state: GameState, overtimeCrew: string[] = []): void {
-  const dayShift = isDayShift(state.hour);
   let payroll = 0;
 
   for (const employee of state.employees) {
-    if (!scheduled(employee,state.hour)) continue;
-    const machine = employee.station
-      ? state.equipment.find((e) => e.id === employee.station)
-      : null;
-    const workingNight = !dayShift && Boolean(machine && runningNow(state, machine));
-
-    if (dayShift) {
+    const workingNight=state.equipment.some(m=>m.id===employee.station&&m.operators.includes(employee.id)&&runningNow(state,m))
+    if (scheduled(employee,state.hour)) {
       payroll += employee.wage;
     } else if (overtimeCrew.includes(employee.id)) {
       const cost=employee.wage*1.5;
@@ -1481,7 +1479,7 @@ function processHourlyCosts(state: GameState, overtimeCrew: string[] = []): void
   }
   if (payroll > 0) provision(state, 'salario', 'Folha — hora trabalhada', -payroll);
 
-  const storage = storageUsed(state) * STORAGE_COST_PER_POINT;
+  const storage = billableStorage(state) * STORAGE_COST_PER_POINT;
   provision(state, 'armazenagem', 'Armazenagem', -storage);
 
   applyStockLoss(state);
@@ -1501,7 +1499,7 @@ function applyStockLoss(state:GameState){
     }
   }
   if(scrap>0&&!simulations.has(state)){
-    post(state,'cmv','Baixa de material perdido',-scrap,'resultado')
+    post(state,'sucata','Baixa de material perdido',-scrap,'resultado')
     const manager=supervisor(state)
     const rate=manager?.skill??0
     provision(state,'sucata','Destinação de resíduos · '+(manager?.name??'Direção'),-scrap*.05*(1-Math.min(100,rate)/200))
@@ -1627,6 +1625,7 @@ function processContracts(state: GameState): void {
 
 /** Áreas que reagem de hora em hora: manutenção e escala de máquina. */
 function runHourlyDelegates(state: GameState): void {
+
   const tech = isDelegated(state, 'manutencao') ? delegateFor(state, 'manutencao') : null;
   if (tech && scheduled(tech,state.hour)) {
     const limite = maintenanceThreshold(effective(tech));
@@ -1646,13 +1645,27 @@ function runHourlyDelegates(state: GameState): void {
   }
 
   const chefe = isDelegated(state, 'escalas') ? delegateFor(state, 'escalas') : null;
-  if (!chefe||!scheduled(chefe,state.hour)||!isDayShift(state.hour)||chefe.life?.training) return;
+  if (!chefe||!scheduled(chefe,state.hour)||chefe.life?.training) return;
+
+  for(const eq of state.equipment){
+    if(eq.status!=='operando')continue;
+    for(const id of [...eq.operators]){
+      const owner=state.employees.find(e=>e.id===id);
+      if(!owner||(scheduled(owner,state.hour)||isRunningNow(state,eq))&&!owner.life?.pause&&!owner.life?.training)continue;
+      const cover=state.employees.find(e=>e.role==='operador'&&!e.station&&scheduled(e,state.hour)&&!e.life?.pause&&!e.life?.training);
+      if(!cover)continue;
+      (state.postCovers??=[]).push({machine:eq.id,owner:id,cover:cover.id});
+      eq.operators=eq.operators.map(old=>old===id?cover.id:old);
+      owner.station=null;
+      cover.station=eq.id;
+    }
+  }
 
   // 1) Todo operador livre vai para uma máquina que ainda precisa de gente.
   for (const eq of state.equipment) {
     const model = equipmentModel(eq.modelId);
     while (eq.operators.length < model.operatorsRequired) {
-      const livre = state.employees.find((e) => scheduled(e,state.hour) && e.role === 'operador' && !e.station);
+      const livre = state.employees.find((e) => scheduled(e,state.hour) && !e.life?.pause && !e.life?.training && e.role === 'operador' && !e.station);
       if (!livre) break;
       assignOperator(state, livre.id, eq.id);
     }
@@ -1662,7 +1675,7 @@ function runHourlyDelegates(state: GameState): void {
   for (const eq of state.equipment) {
     if (eq.status !== 'parado') continue;
     if (Math.random() < slipChance(effective(chefe))) continue;
-    startEquipment(state, eq.id, chefe.name);
+    if(eq.operators.length>=equipmentModel(eq.modelId).operatorsRequired)startEquipment(state, eq.id, chefe.name);
   }
 
   if(state.workforce?.mode==='ordens')return; // Horas extras dependem da decisão do jogador.
@@ -1675,6 +1688,7 @@ function runHourlyDelegates(state: GameState): void {
   });
 
   for (const eq of state.equipment) {
+    if(!eq.nightShift&&state.employees.some(e=>eq.operators.includes(e.id)&&e.shift!==undefined))continue;
     const cansaco = eq.operators
       .map((id) => state.employees.find((e) => e.id === id))
       .reduce((max, e) => Math.max(max, e ? e.fatigue : 0), 0);
@@ -1701,10 +1715,12 @@ function runHourlyDelegates(state: GameState): void {
 /** Áreas que decidem uma vez por dia: compras e contratação. */
 function runDailyDelegates(state: GameState): void {
   const almoxarife = isDelegated(state, 'compras') ? delegateFor(state, 'compras') : null;
-  if (almoxarife && !dayOff(almoxarife,state.hour)) {
+  const day=dayOf(state.hour);
+  if(almoxarife && state.dailyDecisions?.compras?.day!==day){
+    (state.dailyDecisions??={}).compras={day,name:almoxarife.name,hour:state.hour};
     const cobertura = purchaseCoverDays(effective(almoxarife));
     const perDay = dailyOutputEstimate(state);
-    const saving = 1 - techEffects(state).materialSaving;
+    const saving = (1 - techEffects(state).materialSaving)*(1+losses(state).scrap);
 
     // Consumo diário previsto de cada item, a partir do que está em linha.
     const consumo = new Map<string, number>();
@@ -1807,10 +1823,11 @@ function manageHR(state:GameState,chefe:import('./types').Employee){
  */
 function runCommercialDesk(state: GameState): void {
   const rep = isDelegated(state, 'comercial') ? delegateFor(state, 'comercial') : null;
-  if (!rep || dayOff(rep,state.hour)) return;
+  if(!rep || state.dailyDecisions?.comercial?.day===dayOf(state.hour))return;
 
   const abertas = state.contracts.filter((c) => c.status === 'aberto');
   if (abertas.length === 0) return;
+  (state.dailyDecisions??={}).comercial={day:dayOf(state.hour),name:rep.name,hour:state.hour};
 
   // Quanto da capacidade RESERVADA A CONTRATOS já está comprometido. Medir
   // contra a produção inteira ignorava o balcão e fazia a mesa assinar o dobro
@@ -2037,6 +2054,9 @@ function resign(state:GameState,id:string) {
 
 function processDailyClose(state: GameState): void {
   const day = dayOf(state.hour) - 1;
+  provision(state,'agua','Conta de água · consumo diário',-(3+state.employees.length*.65+state.today.produced*.025)*losses(state).water)
+  provision(state,'energia','Conta de luz · iluminação e instalações',-(5+state.properties.length*1.5+state.laboratories*2))
+
 
   state.history.push({
     day,
@@ -2279,12 +2299,25 @@ function processDailyClose(state: GameState): void {
 /** Caixa abaixo disto encerra a partida. Mesmo número usado pela tela de fim de jogo. */
 export const BANKRUPTCY_FLOOR = -20000;
 
+export function inspectLicense(s:GameState){
+ const step=stage(s)
+ if(!step)return
+ if(step.day===90){s.paused=true;delete s.skipUntilHour}
+ if((s.lastInspection??0)>=step.day)return
+ s.lastInspection=step.day
+ if(step.day===60)post(s,'multa','Fiscalização interna · operação sem licença',-500)
+ pushEvent(s,step.title+' · '+step.detail,step.day>=60?'erro':'alerta')
+}
 export function tick(previous: GameState): GameState {
+  if(stage(previous)?.day===90){
+    const closed=structuredClone(previous);inspectLicense(closed);return closed
+  }
   const state: GameState = structuredClone(previous);
+  if(state.persistenceEnabled&&!state.career)initCareer(state)
   const dayBefore = dayOf(state.hour);
 
   migrateDispatches(state);
-  state.closing??=setup(dayBefore);
+  state.closing=book(state);
   state.hour += 1;
   if(dayOf(state.hour)!==dayBefore)endingDay.add(state)
   syncFinishedLots(state);
@@ -2293,17 +2326,20 @@ export function tick(previous: GameState): GameState {
   const earlyProduct=state.products.find(p=>p.id==='gab-200');
   if(earlyProduct&&!earlyProduct.unlocked){earlyProduct.requiresTotalProduced=150;earlyProduct.requiresQuality=72;earlyProduct.unlockHint='Produza 150 peças e mantenha acabamento médio de 72.';}
 
+  restorePosts(state);
   // Close attendance before midnight's night shift and apply absences before assignments.
   if(dayOf(state.hour)!==dayBefore){
     for(const e of state.employees){
       if(review(state,e,message=>pushEvent(state,message,'alerta')))resign(state,e.id)
     }
   }
+  reconcileAssignments(state);
   preparePeople(state);
   beginMoves(state);
   processShipments(state);
   runHourlyDelegates(state);
-  const overtimeCrew=state.employees.filter(e=>scheduled(e,state.hour)&&e.role==='operador'&&state.equipment.some(eq=>eq.id===e.station&&eq.status==='operando'&&!eq.nightShift&&overtimeActive(state,eq))).map(e=>e.id);
+  runDailyDelegates(state);
+  const overtimeCrew=state.employees.filter(e=>commercial(e)&&!dayOff(e,state.hour)&&e.role==='operador'&&state.equipment.some(eq=>eq.id===e.station&&eq.status==='operando'&&!eq.nightShift&&overtimeActive(state,eq))).map(e=>e.id);
   processContracts(state);
   processProduction(state);
   processSpotSales(state);
@@ -2316,10 +2352,11 @@ export function tick(previous: GameState): GameState {
 
   if (dayOf(state.hour) !== dayBefore) {
     processDailyClose(state);
-    runDailyDelegates(state);
+
   }
 
   checkSupply(state);
+  inspectLicense(state)
   // A falência é verificada de hora em hora, não só no fechamento do dia: antes
   // a tela de fim de jogo aparecia enquanto o relógio continuava andando, e a
   // fábrica seguia produzindo por trás do aviso.
@@ -2345,6 +2382,7 @@ export function tick(previous: GameState): GameState {
   if(state.skipUntilHour!==undefined&&(state.hour>=state.skipUntilHour||state.paused)) {
     delete state.skipUntilHour;state.paused=true;
   }
+  recordCareer(state,pushEvent)
   return state;
 }
 
@@ -2352,7 +2390,7 @@ export function tick(previous: GameState): GameState {
 export function estimatedUnitCost(state: GameState, productId: string): number {
   const product = state.products.find((p) => p.id === productId);
   if (!product) return 0;
-  const material = unitMaterialCost(state, product);
+  const material = unitMaterialCost(state, product)+.025*losses(state).water;
   const capacity = state.equipment
     .filter((e) => e.status === 'operando')
     .reduce((s, e) => s + equipmentReport(state, e).capacity, 0);
@@ -2361,7 +2399,7 @@ export function estimatedUnitCost(state: GameState, productId: string): number {
     state.employees.reduce((s, e) => s + e.wage, 0) +
     state.equipment
       .filter((e) => e.status === 'operando')
-      .reduce((s, e) => s + equipmentReport(state, e).energyPerHour, 0) +
-    storageUsed(state) * STORAGE_COST_PER_POINT;
+      .reduce((s, e) => s + equipmentReport(state, e).energyPerHour*losses(state).power, 0) +
+    billableStorage(state) * STORAGE_COST_PER_POINT;
   return material + (hourlyOverhead / capacity) * product.machineLoad;
 }

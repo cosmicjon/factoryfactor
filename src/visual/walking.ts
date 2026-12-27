@@ -2,15 +2,15 @@ import {cornerPace} from './stride'
 import {pace} from '../game/attributes'
 import {isCounterExit,travel} from './pallet-timing';
 import type {GameState} from '../game/types';
-import {employeePlace,machinePoint,stockPoint,type Flow,type Point} from './model';
-import {floorPlan} from './plant-layout';
+import {employeePlace,machinePoint,type Flow,type Point} from './model';
+
 import {alongDockPath} from './dock-layout';
 import {receivingPath,sampleReceiving,tripCount,type sceneSchedule} from './receiving';
 import {ease,supplyRoute,clamp01} from './production-animation';
 
 import {dispatchPlan,type Notice} from './dispatch';
 type Replay=ReturnType<typeof sceneSchedule>&{notices?:Notice[]};
-export type Pose={paper?:Notice['kind'];point:Point;height:number;heading:number;mode:'walk'|'idle'|'cart'|'lift'|'drive'|'work'};
+export type Pose={electric?:boolean;paper?:Notice['kind'];point:Point;height:number;heading:number;mode:'walk'|'idle'|'cart'|'lift'|'drive'|'work'};
 const pose=(point:Point,heading=0,mode:Pose['mode']='idle',height=0):Pose=>({point,height,heading,mode});
 const distance=(a:Point,b:Point)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const direction=(a:Point,b:Point)=>Math.atan2(b[0]-a[0],b[1]-a[1]);
@@ -18,6 +18,7 @@ export const lengthOf=(p:Point[])=>p.slice(1).reduce((sum,b,i)=>sum+distance(p[i
 export const tripPhase=(phase:number,n:number)=>phase<=.12||phase>=.93?phase:.12+((phase-.12)*n)%.81;
 
 export function loadRoute(f:Flow,line:boolean):Point[]{
+ if(f.plannedRoute)return f.plannedRoute;
  const [x,z]=f.from;
  // Handover at the rear bumper, before the vehicle carries the load away.
  if(f.waypoints && (f.kind==='entrega'||f.kind==='expedicao_balcao'||(f.kind==='venda'&&f.stage==='saida')))
@@ -41,63 +42,27 @@ export function follower(route:Point[],lag:number,exit:boolean){
  };
 }
 
-type Rect=[number,number,number,number];
-import {inventory,point} from '../game/modular'
-export function floorObstacles(s:GameState):Rect[]{
- const plan=floorPlan(s);
- const rect=(p:Point,w:number,h:number):Rect=>[p[0]-w,p[1]-h,p[0]+w,p[1]+h];
- return [
-   ...inventory(s).filter(c=>c.k==='locker'||c.k==='shelf'||c.k==='warehouse').map(c=>rect(point(c),c.r%2?.9:1.85,c.r%2?1.85:.9)),
-   ...inventory(s).filter(c=>c.k==='wall').map(c=>rect(point(c),c.r%2?.32:2.8,c.r%2?2.8:.32)),
-   ...s.equipment.map((_,i)=>rect(machinePoint(i,s),1.8,1.22)),
-   ...Array.from({length:plan.rackCount},(_,i)=>rect(stockPoint(i),1.9,.93)),
-   ...plan.palletRacks.map(r=>rect(r.point,1.14,2.52)),
-   ...[-17,-3,11].map(x=>rect([x,12],4.4,1.1))
- ];
-}
-
-// Visibility graph over the corners of racks, workstations and desks.
-// Only rebuild a path at a change of task, never inside the frame loop.
-export function walkPath(a:Point,b:Point,blocks:Rect[]):Point[]{
- const inside=([x,z]:Point,[l,t,r,d]:Rect)=>x>l&&x<r&&z>t&&z<d;
- const walls=blocks.filter(w=>!inside(a,w)&&!inside(b,w));
- function clear(p:Point,q:Point){
-   return !walls.some(w=>{
-     let low=0,high=1;
-     for(let i=0;i<2;i++){
-       const delta=q[i]-p[i];
-       if(Math.abs(delta)<1e-8){if(p[i]<=w[i]||p[i]>=w[i+2])return false;continue;}
-       const u=(w[i]-p[i])/delta,v=(w[i+2]-p[i])/delta;
-       low=Math.max(low,Math.min(u,v));high=Math.min(high,Math.max(u,v));
-     }
-     return low+1e-7<high;
-   });
+import {walkPath,floorObstacles,type Rect} from './navigation'
+export {walkPath,floorObstacles}
+// The same driver and vehicle leave and return to the production aisle.
+export const electricBay:Point=[9.6,6];
+function electricTrip(f:Flow,line:boolean,blocks:Rect[]){
+ const loaded=follower(loadRoute(f,line),.9,false);
+ const walls=blocks.map(([x,z,r,b]):Rect=>[x-.45,z-.45,r+.45,b+.45]);
+ const outbound=walkPath(electricBay,loaded(0).point,walls);
+ const inbound=walkPath(loaded(1).point,electricBay,walls);
+ function empty(route:Point[],u:number){
+   const q=ease(u);
+   return pose(alongDockPath(route,q),direction(alongDockPath(route,clamp01(q-.01)),alongDockPath(route,clamp01(q+.01))));
  }
- if(clear(a,b))return [a,b];
- const nodes:Point[]=[a,b];
- for(const [l,t,r,d] of walls)nodes.push([l,t],[l,d],[r,t],[r,d]);
- const cost=nodes.map(()=>Infinity),parent=nodes.map(()=>-1),closed=new Set<number>();
- cost[0]=0;
- while(true){
-   let best=Infinity,k=-1;
-   for(let i=0;i<nodes.length;i++){
-     if(closed.has(i)||cost[i]>=best)continue;
-     const score=cost[i]+distance(nodes[i],b);
-     if(score<best){best=score;k=i;}
-   }
-   if(k<0)return [a,[a[0],7],[b[0],7],b];
-   if(k===1){
-     const points=[b];
-     while(parent[k]>=0){k=parent[k];points.unshift(nodes[k]);}
-     return points;
-   }
-   closed.add(k);
-   for(let j=1;j<nodes.length;j++){
-     if(closed.has(j))continue;
-     const next=cost[k]+distance(nodes[k],nodes[j]);
-     if(next<cost[j]&&clear(nodes[k],nodes[j])){cost[j]=next;parent[j]=k;}
-   }
- }
+ return (u:number):Pose=>{
+   const t=.02+.96*u;
+   const boarding=1-ease(Math.min(t-.02,.98-t)/.035);
+   const body=t<.18?empty(outbound,(t-.055)/.125):
+     t>.82?empty(inbound,(t-.82)/.125):loaded(travel(f,t));
+   return {...body,point:[body.point[0]+boarding,body.point[1]],height:.42*(1-boarding),
+     mode:boarding>0?'walk':'drive',electric:boarding===0};
+ };
 }
 
 type Action={carry?:Notice['kind'];start:number;end:number;at:(phase:number,smooth?:boolean)=>Pose};
@@ -135,8 +100,10 @@ export function itinerary(s:GameState,replay:Replay,index:number,origin:Point,bl
        const p=sampleReceiving(keys,tripPhase(.08+u*.88,trips));
        return pose([p.x,p.z+.86*(1-p.boarding)],p.yaw,p.driving?'drive':'walk',.42*p.boarding);
      });
+   }else if(f.kind==='producao'||f.kind==='reserva'){
+     add(.02,.98,electricTrip(f,fabrication>0,blocks));
    }else if(f.kind==='material'){
-     const follow=follower(f.waypoints??supplyRoute(f.from,f.to),1.12,false);
+     const follow=follower(f.plannedRoute??f.waypoints??supplyRoute(f.from,f.to),1.12,false);
      add(.1,.94,u=>{
        const t=.1+u*.84;
        const body=follow(t>.73?1-ease((t-.73)/.21):ease((t-.17)/.38));
@@ -226,7 +193,7 @@ export function replayClock(tracks:ReturnType<typeof itinerary>[],replay:Replay)
  };
  for(const track of tracks)for(const leg of track.legs)subdivide(leg.start,leg.end,48);
  for(const {delay,duration,flow,partial} of replay){
-   const n=flow.kind==='recebimento'?240*tripCount(flow,partial):144;
+   const n=flow.kind==='recebimento'?320*tripCount(flow,partial):288;
    subdivide(delay,delay+duration,n);
  }
  // Allocate screen time to waiting even when nobody is walking.

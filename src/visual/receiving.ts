@@ -1,9 +1,11 @@
+import {routePlanner,floorObstacles,trafficCells} from './navigation'
+import {supplyRoute} from './production-animation'
 import {approach} from './annex'
 import type {GameState} from '../game/types';
 import type {Flow,Point} from './model';
 import {DOCKS} from './dock-layout';
 import {machinePoint} from './model';
-import {activity,handlingCycles,baseMinutes,type Job} from '../game/movement';
+import {usesElectric,activity,handlingCycles,baseMinutes,type Job} from '../game/movement';
 
 // Representative trips only. Accounting always uses the original shipment.
 export function tripCount(flow:Flow,partial:boolean){
@@ -22,11 +24,23 @@ export function sceneSchedule(s:GameState,flows:Flow[],inspection=false){
       employeeId:t.employeeId,worker:t.name,taskKey:t.key,itemId:shipment.itemId,
       qty:t.qty,color:'#dda63e',unit:t.unit??'un.',label:t.label,from:DOCKS[1].point,to:[-22,5],cargo:'insumo'}});
   }
+  const obstacles=floorObstacles(s)
+  const cart=routePlanner(obstacles,.24),lift=routePlanner(obstacles,.48)
   const entries=list.map(({flow,partial})=>{
     const job:Job=flow.kind==='venda'?'expedicao_balcao':flow.kind;
     const key=flow.taskKey??flow.contractId??flow.itemId;
     const task=tasks.find(t=>(!flow.pickupTicket||flow.pickupTicket===t.pickupTicket)&&t.job===job&&t.key===key&&t.employeeId===flow.employeeId);
-    const points=flow.waypoints??[flow.from,flow.to];
+    const [x,z]=flow.from
+    const exit=job==='entrega'||flow.kind==='expedicao_balcao'||flow.kind==='venda'&&flow.stage==='saida'
+    const raw:Point[]=flow.waypoints??(job==='material'?supplyRoute(flow.from,flow.to):[flow.from,[x,7],[flow.to[0],7],flow.to])
+    let points=raw
+    if(job==='recebimento'){
+      points=receivingPath(flow.to,false,partial,s,lift).map(k=>[k.x,k.z])
+    }else if(job==='material')points=cart(raw)
+    else if(exit)points=lift([...raw.slice(0,-1),[26.45,flow.to[1]]])
+    else points=lift(raw)
+    flow={...flow,plannedRoute:points}
+    if(job==='material'||exit)flow.waypoints=points
     let distance=0;
     for(let i=1;i<points.length;i++)distance+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
     const effort=baseMinutes({job,key,label:flow.label,qty:flow.qty,stops:job==='recebimento'?handlingCycles(flow.qty):1});
@@ -42,10 +56,19 @@ export function sceneSchedule(s:GameState,flows:Flow[],inspection=false){
   const served=new Set<string>();
   const schedule=entries.map(({flow,partial,task,job,key,effort,weight})=>{
     const resources=['person:'+flow.employeeId];
+    const cycles=job==='producao'?(s.movement?.cycles??[]):[]
+    const productName=job==='producao'?s.products.find(p=>p.id===flow.itemId)?.name:undefined
+    const minutes=cycles.reduce((n,c)=>c.product===productName?n+c.minutes:n,0)
+    const fabrication=minutes*flow.qty/(output.get(flow.itemId)||1)
+    if(fabrication>0){
+      const [x,z]=flow.from
+      flow.plannedRoute=lift([[x+2.1,z+1.14],[x+2.1,7],...(flow.waypoints?.slice(2)??[flow.to])])
+    }
+    if(flow.plannedRoute)resources.push(...trafficCells(flow.plannedRoute,job==='material'?.45:.72))
     if(flow.kind==='venda'||flow.kind==='expedicao_balcao')resources.push('dock3');
     if(job==='recebimento')resources.push('gas');
     if(job==='entrega')resources.push('dock2');
-    if(job==='reserva'||job==='producao')resources.push('electric');
+    if(usesElectric(job))resources.push('electric');
     if(job==='reserva'||job==='entrega')resources.push('order:'+key);
     if(job==='material'||job==='producao')resources.push('line:'+key);
     if(flow.lotId)resources.push('lot:'+flow.lotId);
@@ -53,18 +76,13 @@ export function sceneSchedule(s:GameState,flows:Flow[],inspection=false){
       resources.push('input:'+flow.itemId,'machine:'+flow.to.join(','));
     }
     if(job==='recebimento')resources.push('input:'+flow.itemId);
-    let fabrication=0;
     if(job==='producao'){
       const machine='machine:'+flow.from.join(',');
       resources.push(machine);
-      const product=s.products.find(p=>p.id===flow.itemId);
-      const minutes=(s.movement?.cycles??[]).filter(c=>c.product===product?.name)
-        .reduce((n,c)=>n+c.minutes,0);
-      fabrication=minutes*flow.qty/(output.get(flow.itemId)||1);
       const equipment=s.equipment.find((_,i)=>machinePoint(i,s).join(',')===flow.from.join(','));
       const crew=(equipment?.operators??[]).map(id=>'person:'+id);
       const ready=Math.max(free.get(machine)??0,free.get('line:'+key)??0,...crew.map(k=>free.get(k)??0));
-      const end=Math.max(ready+fabrication,...resources.map(k=>free.get(k)??0));
+      const end=Math.max(task?.electricStart??0,ready+fabrication,...resources.map(k=>free.get(k)??0));
       for(const k of [machine,...crew])free.set(k,end);
     }
     // A single counter interaction may release several lots to dock 3.
@@ -77,7 +95,7 @@ export function sceneSchedule(s:GameState,flows:Flow[],inspection=false){
       free.set(clerk,finish);
       free.set(resources[0],finish);
     }
-    const start=Math.max(...resources.map(k=>free.get(k)??0));
+    const start=Math.max(task?.electricStart??0,...resources.map(k=>free.get(k)??0));
     // One job may emit a path per ingredient or lot.
     const duration=task?task.minutes*(weight/weights.get(task)!):effort;
     resources.forEach(k=>free.set(k,start+duration));
@@ -92,7 +110,7 @@ const west=-Math.PI/2, north=-Math.PI;
 export const parking:Point=[-20,5.6];
 type Pose={x:number;z:number;yaw:number;lift:number;distance:number};
 type Key=Pose&{at:number};
-export function receivingPath(to:Point,upper:boolean,partial:boolean,state?:GameState){
+export function receivingPath(to:Point,upper:boolean,partial:boolean,state?:GameState,planner=state?routePlanner(floorObstacles(state),.48):undefined){
   const keys:Key[]=[];
   function step(at:number,x:number,z:number,yaw:number,lift=.23,reverse=false){
     const last=keys[keys.length-1];
@@ -111,6 +129,28 @@ export function receivingPath(to:Point,upper:boolean,partial:boolean,state?:Game
   step(.4,-23.7,3,north,.32);
   const bridge=approach(state,to)
   const path:Point[]=[[-23.7,7],...bridge]
+  function routed(){
+    if(!planner)return keys
+    const original=keys.splice(0)
+    for(const k of original){
+      const prev=keys[keys.length-1]
+      const reverse=!!prev&&k.distance<prev.distance
+      if(prev&&k.at>prev.at&&Math.hypot(k.x-prev.x,k.z-prev.z)>.1){
+        const nodes=planner([[prev.x,prev.z],[k.x,k.z]])
+        const lengths=nodes.map(([x,z],i)=>i?Math.hypot(x-nodes[i-1][0],z-nodes[i-1][1]):0)
+        const total=lengths.reduce((a,b)=>a+b,0)
+        let traveled=0
+        for(let i=1;i<nodes.length-1;i++){
+          traveled+=lengths[i]
+          const [x,z]=nodes[i]
+          step(prev.at+(k.at-prev.at)*traveled/total,x,z,Math.atan2(x-nodes[i-1][0],z-nodes[i-1][1])+(reverse?Math.PI:0),prev.lift,reverse)
+        }
+        if(!total)break
+      }
+      step(k.at,k.x,k.z,k.yaw,k.lift,reverse)
+    }
+    return keys
+  }
   function traverse(points:Point[],start:number,end:number){
    points.forEach(([px,pz],i)=>{
     const prev=keys[keys.length-1]
@@ -136,7 +176,7 @@ export function receivingPath(to:Point,upper:boolean,partial:boolean,state?:Game
    traverse([...path].reverse(),.79,.91)
    step(.94,-23.7,5.6,west)
    step(1,...parking,west,.23,true)
-   return keys
+   return routed()
   }
   step(.82,x,aisle,west);
   step(.86,-23.7,aisle,west);
@@ -146,7 +186,7 @@ export function receivingPath(to:Point,upper:boolean,partial:boolean,state?:Game
   step(.905,-23.7,5.6,west);
   step(.93,...parking,west,.23,true);
   step(1,...parking,west);
-  return keys;
+  return routed();
 }
 export function sampleReceiving(keys:Key[],p:number){
   const i=keys.findIndex(k=>k.at>=p);

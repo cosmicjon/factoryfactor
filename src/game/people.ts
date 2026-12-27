@@ -178,13 +178,13 @@ export function finishPeople(s: GameState) {
         0.1 * l.mental -
         (p.ambition > 90 && e.wage < roleModel(e.role).baseWage ? 8 : 0),
     );
-    if (!working) continue;
+    if (!working) { l.night=0;continue; }
     attend(e,hour);
     l.hours++;
     if (!day && !rest) {
       l.night++;
       if (l.night % 4 === 0) remember(e, hour, 'Jornada noturna prolongada');
-    } else if (day && hour % 24 === 17) l.night = 0;
+    } else if (day) l.night = 0;
     const training = l.training > 0 && !rest && day;
     if (training) l.training--;
     if (!rest && (busy || training)) {

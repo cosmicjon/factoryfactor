@@ -46,7 +46,7 @@ const destinations = materialRoutes(s, next).receive('aco-1020', 300);
 assert(Math.abs(destinations.reduce((v, b) => v + b.qty, 0) - 300) < 1e-7);
 assert(destinations.some((b) => b.to[0] < -35));
 const keys = receivingPath(bins[4].point, false, false, s);
-assert(keys.some((k) => k.x === -31 && k.z === -10));
+assert(keys.some((k) => k.x === -55 && k.z === -10));
 for (let i = 0; i < 4; i++) receiveFinished(s, 'sup-100', 40, 80);
 const ready = expeditionPallets(s);
 assert(ready.some((b) => b.point[0] < -35));
@@ -68,8 +68,11 @@ s.employees = [
   worker('gestorRH'),
   worker('operador'),
 ];
+assert.equal(delegateFor(s, 'rh'),null);
+s.hour = 8;
 assert.equal(delegateFor(s, 'rh')?.role, 'gestorRH');
 assert.equal(delegateFor(s, 'escalas')?.role, 'supervisor');
+s.hour = 7;
 assert.equal(supervisorFactor(s), 1);
 s.employees[4].morale = 30;
 s.marketingBudget = 3000;

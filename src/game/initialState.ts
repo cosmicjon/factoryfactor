@@ -125,30 +125,12 @@ export function createInitialState(): GameState {
         message: 'Bem-vindo. O relógio está parado até você dar a primeira ordem.',
       },
     ],
-    delegation: { compras: false, manutencao: false, escalas: false, rh: false, comercial: false, marketing:false, sustentabilidade:false, pesquisa:false },
+    delegation: { compras: false, manutencao: false, escalas: false, rh: false, comercial: false, marketing:false, sustentabilidade:false, pesquisa:false, financeiro:false, exterior:false },
 
     totalProduced: 0,
     contractsCompleted: 0,
     goalsDone: [],
     today: { produced: 0, sold: 0, revenue: 0, expenses: 0 },
 
-    market: {
-      quotes: {},
-      myOrders: [],
-      listings: [],
-      trades: [],
-      rivals: [],
-      serverTime: 0,
-      appliedTrades: [],
-    },
-    escrow: { entries: [] },
-    multiplayer: {
-      enabled: false,
-      mode: 'local',
-      status: 'offline',
-      detail: null,
-      identity: null,
-    },
-    autoSell: { enabled: false, symbol: null, price: 0, qty: 0 },
   };
 }

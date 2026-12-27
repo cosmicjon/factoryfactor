@@ -1,3 +1,4 @@
+import {EndResults} from './Achievements'
 import { dateLabel } from '../game/calendar';
 import { clearSave } from '../game/persistence';
 import { useGame } from '../game/context';
@@ -62,6 +63,7 @@ export function GameOver({ onMenu }: { onMenu?: () => void }) {
           </ul>
         </div>
 
+      <EndResults/>
         <div className="mt-6 flex justify-end">
           <Button
             onClick={() => {

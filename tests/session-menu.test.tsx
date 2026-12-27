@@ -65,7 +65,7 @@ assert.equal(free.speed, 1, 'configuration does not edit an existing game');
 const initialWrites = writes;
 const blankMenu = renderToStaticMarkup(<App/>);
 const menuButtons = blankMenu.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-assert.deepEqual(menuButtons.map(button => button.match(/<span>(Tutorial|Novo Jogo|Continue|Configuração|Sair)<small>/)?.[1]).filter(Boolean), ['Tutorial', 'Novo Jogo', 'Continue', 'Configuração', 'Sair']);
+assert.deepEqual(menuButtons.map(button => button.match(/<span>(Tutorial|Novo Jogo|Continue|Configuração|Sair)<small>/)?.[1]).filter(Boolean), ['Novo Jogo', 'Continue', 'Configuração', 'Sair']);
 assert.match(menuButtons.find(button => button.includes('>Continue<'))!, /disabled=""/);
 assert.equal(writes, initialWrites);
 
@@ -113,9 +113,9 @@ assert.ok(dispatched >= pending.reduce((sum, lot) => sum + lot.qty, 0));
 assert.equal(restored.length, 0);
 let uninterrupted = game;
 while (uninterrupted.hour < 32) uninterrupted = tick(uninterrupted);
-// Ledger IDs use a process counter/time; compare the actual postings and all
+// Ledger and event IDs use a process counter/time; compare the actual postings and all
 // other state fields, rather than expecting two independent runs to share IDs.
-const comparable = (state: GameState) => ({ ...state, ledger: state.ledger.map(({ id, ...entry }) => entry) });
+const comparable = (state: GameState) => ({ ...state, events: state.events.map(({id,...event})=>event), ledger: state.ledger.map(({ id, ...entry }) => entry) });
 assert.deepEqual(comparable(loaded), comparable(uninterrupted), 'restoring visual lots cannot change economic simulation');
 
 assert.equal(prepareSession(createSession('tutorial', preferences)), true);
@@ -126,4 +126,4 @@ assert.equal(prepareSession(free), true);
 assert.deepEqual(readSession(), free);
 assert.equal(restoreFrame(free).pendingSales.length, 0);
 
-console.log(JSON.stringify({ passed: true, cases: ['five menu items', 'disabled Continue without save', 'initial menu is read only', 'confirmation does not replace a save', 'original tutorial steps', 'skip without economic changes', 'partial tutorial transactions preserved', 'late progression unchanged', 'settings validation and persistence', 'exact state and dock checkpoint', 'failed write rollback', 'morning dispatch after reload', 'tutorial and new game replacement'], browserReview: false }, null, 2));
+console.log(JSON.stringify({ passed: true, cases: ['four menu items', 'disabled Continue without save', 'initial menu is read only', 'confirmation does not replace a save', 'original tutorial steps', 'skip without economic changes', 'partial tutorial transactions preserved', 'late progression unchanged', 'settings validation and persistence', 'exact state and dock checkpoint', 'failed write rollback', 'morning dispatch after reload', 'tutorial and new game replacement'], browserReview: false }, null, 2));

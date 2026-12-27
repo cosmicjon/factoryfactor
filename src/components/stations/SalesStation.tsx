@@ -1,3 +1,4 @@
+import { ItemCatalog } from '../ui/ItemCatalog';
 import {BalanceSummary} from './ClosingPanel'
 import { ItemIcon } from '../ui/ItemIcon';
 import { finishedAllocation } from '../../visual/dock-model';
@@ -251,12 +252,10 @@ export function SalesStation() {
         {state.products.length === 0 ? (
           <Empty>Nenhum produto no catálogo.</Empty>
         ) : (
-          <div className="space-y-3">
-            {state.products.map((product) => (
-              // A chave inclui o preco: reprecificacao global remonta o campo de edicao.
-              <ProductCard key={`${product.id}-${product.price}`} product={product} />
-            ))}
-          </div>
+          <ItemCatalog label="Produtos à venda" items={state.products.map(product => ({
+            id: product.id, name: product.name,
+            detail: <ProductCard key={product.price} product={product} />,
+          }))}/>
         )}
       </Card></>}]}/></div>
   );

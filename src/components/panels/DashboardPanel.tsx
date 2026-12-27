@@ -1,3 +1,5 @@
+import {Achievements} from '../Achievements'
+import {staffedShift} from '../../game/schedule'
 import {scheduleOf,outlook} from '../../game/closing'
 import {needsDispatch,contractStock} from '../../game/finished-goods';
 import { dateLabel, shortDate } from '../../game/calendar';
@@ -5,6 +7,7 @@ import { equipmentModel } from '../../game/content';
 import { monthlyDebtService, totalDebt, valuation } from '../../game/finance';
 import { KIND_ICON, inbox } from '../../game/inbox';
 import { reputationTier } from '../../game/reputation';
+import {storageAreas,points} from '../../game/warehouse'
 import { useGame } from '../../game/context';
 import {
   clockLabel,
@@ -14,7 +17,7 @@ import {
   finishedTotal,
   formatInt,
   formatMoney,
-  isDayShift,
+
   isRunningNow,
   kpis,
   plantCapacity,
@@ -31,7 +34,7 @@ function HistoryChart({ history, field, label, color }: {
   color: string;
 }) {
   if (history.length === 0) {
-    return <Empty>Nenhum dia fechado ainda. O primeiro fechamento sai à meia-noite do dia 1.</Empty>;
+    return <Empty>Nenhum dia fechado ainda. O primeiro fechamento sai à meia-noite, na virada para {shortDate(2)}.</Empty>;
   }
   const max = Math.max(...history.map((h) => h[field]), 1);
 
@@ -64,6 +67,7 @@ function HistoryChart({ history, field, label, color }: {
 export function DashboardPanel() {
   const { state, setView } = useGame();
   const indicators = kpis(state);
+  const {positions,warehouse}=storageAreas(state);
   const today = dayOf(state.hour);
 
   const history = state.history.slice(-14);
@@ -108,7 +112,7 @@ export function DashboardPanel() {
   }
   const plan=outlook(state)
   for(const r of scheduleOf(state))upcoming.push({
-   at:(r.date-1)*24,when:shortDate(r.date)+' · 00h',
+   at:(r.date-1)*24,when:shortDate(r.date)+' · 00:00',
    what:r.names.join(' · ')+' · '+formatMoney(r.income-r.expenses),
    tone:state.cash+r.income<r.expenses?'rose':'sky'
   })
@@ -125,10 +129,11 @@ export function DashboardPanel() {
       <PageTitle
         title="Visão geral"
         subtitle={`${dateLabel(today)}, ${clockLabel(state.hour)} — ${
-          isDayShift(state.hour) ? 'horário de trabalho' : 'fora do expediente'
+          staffedShift(state) ? 'horário de trabalho' : 'fora do expediente'
         }.`}
       />
 
+      <Achievements/>
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label="Caixa"
@@ -229,7 +234,8 @@ export function DashboardPanel() {
           <div className="grid gap-x-6 md:grid-cols-2">
             <div>
               <Row label="Peças prontas" value={`${formatInt(finishedTotal(state))}`} />
-              <Row label="Galpão ocupado" value={`${indicators.storagePct.toFixed(0)}%`} />
+              <Row label="Porta-paletes ocupados" value={`${positions.occupied}/${positions.slots}${positions.floor?' · +'+positions.floor+' no piso':''}`} />
+              <Row label="Insumos · espaço livre" value={points(Math.max(0,warehouse.free))+' pts'} />
               <Row
                 label="Acabamento médio"
                 value={indicators.quality > 0 ? indicators.quality.toFixed(0) : '—'}

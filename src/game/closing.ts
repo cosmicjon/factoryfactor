@@ -2,8 +2,8 @@ import type {GameState,LedgerCategory,LedgerEntry} from './types'
 import {shortDate} from './calendar'
 
 export const groups={
- salario:'Folha e vendas de balcão',armazenagem:'Armazenagem',sucata:'Gestão de sucata',taxas:'Taxas e encargos',
- energia:'Energia',frete:'Fretes e frota',aluguel:'Aluguel',manutencao:'Manutenção',marketing:'Marketing',
+ salario:'Folha e vendas de balcão',armazenagem:'Armazenagem',sucata:'Sobras e descartes',taxas:'Taxas e encargos',
+ energia:'Conta de luz', agua:'Conta de água',frete:'Fretes e frota',aluguel:'Aluguel',manutencao:'Manutenção',marketing:'Marketing',
  recrutamento:'Recrutamento e formação',multa:'Multas',outros:'Outras despesas operacionais'
 }
 export type Group=keyof typeof groups
@@ -18,7 +18,12 @@ export function setup(first:number):Closing{
  for(const k of keys)cycles[k]={start:first,period:k==='salario'?7:k==='armazenagem'||k==='sucata'?15:30,cost:0,sales:0,count:0}
  return {cycles,receipts:[]}
 }
-export const book=(s:GameState)=>s.closing??setup(day(s.hour))
+export function book(s:GameState){
+ const b=s.closing
+ if(!b)return setup(day(s.hour))
+ if(b.cycles.agua)return b
+ return {...b,cycles:{...b.cycles,agua:setup(day(s.hour)).cycles.agua}}
+}
 export const due=(c:Cycle)=>c.start+c.period
 export const managed=(k:Group)=>['armazenagem','sucata','taxas'].includes(k)
 export function supervisor(s:GameState){
@@ -26,20 +31,20 @@ export function supervisor(s:GameState){
 }
 export function changePeriod(s:GameState,k:Group,n:Period){
  if(!keys.includes(k)||![7,15,30].includes(n))return false
- const c=(s.closing??=setup(day(s.hour))).cycles[k]
+ const c=(s.closing=book(s)).cycles[k]
  if(c.start===day(s.hour)||!c.count){c.period=n;if(!c.count)c.start=day(s.hour);delete c.next}
  else if(n===c.period)delete c.next
  else c.next=n
  return true
 }
 export function accrue(s:GameState,k:Group|'venda',amount:number){
- const c=(s.closing??=setup(day(s.hour))).cycles[k==='venda'?'salario':k]
+ const c=(s.closing=book(s)).cycles[k==='venda'?'salario':k]
  if(k==='venda')c.sales+=amount
  else c.cost-=amount
  c.count++
 }
 export function closeDue(s:GameState){
- const b=s.closing??=setup(day(s.hour))
+ const b=s.closing=book(s)
  const closed:Receipt[]=[]
  for(const group of keys){
    const c=b.cycles[group]

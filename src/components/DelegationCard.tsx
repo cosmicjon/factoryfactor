@@ -1,108 +1,71 @@
+import {inShift} from '../game/schedule'
+import {shortDate} from '../game/calendar'
 import {desks,requirement,type Desk} from '../game/administration'
-import {dayOf} from '../game/selectors'
+import {dayOf,clockLabel} from '../game/selectors'
 import {assessment} from '../game/attributes'
-import { roleModel } from '../game/content';
-import {
-  DELEGATION_AREAS,
-  delegateFor,
-  isDelegated,
-} from '../game/delegation';
-import { useGame } from '../game/context';
-import { Badge, Card } from './ui/kit';
+import {roleModel} from '../game/content'
+import {DELEGATION_AREAS,delegateFor} from '../game/delegation'
+import {useGame} from '../game/context'
+import {Card} from './ui/kit'
+import {ItemIcon} from './ui/ItemIcon'
+import {MovementLeads} from './MovementLeads'
 
-/**
- * Piloto automático por área. Só liga quando existe alguém contratado para a
- * função — e quem decide passa a ser aquela pessoa, com a experiência que tem.
- * A régua da direita mostra exatamente o que essa experiência compra.
- */
-export function DelegationCard() {
-  const { state, dispatch } = useGame();
-
-  return (
-    <Card
-      className="mb-5"
-      title="Delegar áreas"
-      hint="As tarefas administrativas usam horas livres do turno. A experiência influencia o prazo, o resultado e o detalhe dos avisos."
-    >
-      <div className="space-y-3">
-        {DELEGATION_AREAS.map((area) => {
-          const pessoa = delegateFor(state, area.id);
-          const ligada = isDelegated(state, area.id);
-          const cargo = roleModel(area.role);
-          const office=desks.includes(area.id as Desk)
-          const last=state.administration?.work.find(w=>w.area===area.id&&w.day===dayOf(state.hour))
-          const status=office&&state.delegation[area.id]?(last?.done?last.report:!pessoa?'Aguardando '+cargo.name:requirement(state,area.id as Desk)||(last?'Em andamento':'Aguardando horário livre')):''
-
-          return (
-            <div
-              key={area.id}
-              className={`rounded-lg border p-3 ${
-                ligada
-                  ? 'border-emerald-800/60 bg-emerald-950/20'
-                  : pessoa
-                    ? 'border-slate-700/50 bg-slate-900/50'
-                    : 'border-dashed border-slate-700 bg-slate-900/30'
-              }`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h4 className="flex items-center gap-2 text-sm font-medium text-slate-100">
-                    {area.name}
-                    {ligada && <Badge tone="emerald">no automático</Badge>}
-                  </h4>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{area.what}</p>
-                </div>
-
-                {pessoa||state.delegation?.[area.id] ? (
-                  <label className="flex shrink-0 cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={ligada}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'SET_DELEGATION',
-                          area: area.id,
-                          enabled: e.target.checked,
-                        })
-                      }
-                      className="h-4 w-4 accent-emerald-500"
-                    />
-                    <span className="text-xs text-slate-300">Delegar</span>
-                  </label>
-                ) : (
-                  <Badge tone="amber">precisa de {cargo.name}</Badge>
-                )}
-              </div>
-
-              {status&&<p className="mt-2 text-sm"><strong>{last?.done?'✓ ': '◷ '}</strong>{last?.done?last.name+' · ':''}{status}</p>}
-              {pessoa ? (
-                <div className="mt-2 rounded-md bg-slate-900/60 px-3 py-2">
-                  <p className="text-xs text-slate-300">
-                    <span className="font-medium text-slate-100">{pessoa.name}</span> · experiência{' '}
-                    {assessment(state,pessoa)[0]}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {area.limit}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">{area.skillEffect}</p>
-                </div>
-              ) : (
-                <p className="mt-2 text-xs text-slate-500">
-                  Contrate um {cargo.name} para poder delegar esta área.
-                </p>
-              )}
-
-              <p className="mt-2 text-[11px] text-slate-500">Continua com você: {area.limit}</p>
-            </div>
-          );
-        })}
-      </div>
-
-      <p className="mt-3 text-xs text-slate-500">
-        Delegar não muda as regras do jogo: o delegado paga os mesmos preços e respeita o mesmo
-        caixa e o mesmo espaço de galpão que você. Se ele errar, aparece no histórico com o nome
-        dele.
-      </p>
-    </Card>
-  );
+export function DelegationCard(){
+  const {state:s,dispatch}=useGame()
+  const day=dayOf(s.hour)
+  const enabled=DELEGATION_AREAS.filter(a=>s.delegation?.[a.id])
+  const vacancies=enabled.filter(a=>!s.employees.some(e=>e.role===a.role))
+  return <Card className="mb-5" title="Delegação por área"
+    hint="Escolha um titular ou deixe a equipe decidir. Na ausência do titular, alguém do mesmo cargo pode cobrir o turno. Uma vaga autorizada volta a operar após a contratação.">
+    <p className="mb-3 text-sm">{enabled.length} de {DELEGATION_AREAS.length} áreas delegadas · {vacancies.length} sem responsável</p>
+    {s.postCovers?.map(c=><p className="my-2 text-sm text-amber-300" key={c.owner}>{s.employees.find(e=>e.id===c.cover)?.name} cobre o posto de {s.employees.find(e=>e.id===c.owner)?.name} nesta hora.</p>)}
+    <div className="space-y-2">
+      {DELEGATION_AREAS.map(a=>{
+        const crew=s.employees.filter(e=>e.role===a.role)
+        const selected=crew.find(e=>e.id===s.areaLeads?.[a.id])
+        const lead=delegateFor(s,a.id)
+        const active=!!s.delegation?.[a.id]
+        const office=desks.includes(a.id as Desk)
+        const last=s.administration?.work.find(w=>w.area===a.id&&w.day===day)
+        const daily=a.id==='compras'||a.id==='comercial'?s.dailyDecisions?.[a.id]:undefined
+        const done=last?.done||daily?.day===day
+        const blocker=office?requirement(s,a.id as Desk):''
+        const who=selected?.name??lead?.name??roleModel(a.role).name
+        const status=!active?'Manual':!crew.length?'Vaga aberta · '+roleModel(a.role).name:
+          done?'Concluído hoje · '+(last?.name??daily?.name):
+          !crew.some(e=>inShift(e,s.hour))?'Fora do turno · '+who:!lead?'Aguardando disponibilidade · '+who:
+          blocker|| (last?.hour===s.hour?'Em andamento · '+last.name:
+            (selected&&lead.id!==selected.id?'Cobertura · ':'Responsável · ')+lead.name)
+        return <section key={a.id} className="rounded-lg border border-slate-600 p-3">
+          <div className="flex items-center gap-2">
+            <ItemIcon id={a.role} size={32}/>
+            <strong className="flex-1 text-sm">{a.name}</strong>
+            <label className="flex items-center gap-1 text-xs">
+              <input type="checkbox" aria-label={'Delegar '+a.name} checked={active}
+                className="h-4 w-4 accent-emerald-500" onChange={e=>dispatch({type:'SET_DELEGATION',area:a.id,enabled:e.target.checked})}/>
+              Delegar
+            </label>
+          </div>
+          <p className={'mt-1 text-xs '+(!active?'text-slate-300':!crew.length||!lead&&!done||blocker&&!done?'text-amber-300':'text-emerald-300')}>{status}</p>
+          <details className="mt-2 text-sm">
+            <summary className="cursor-pointer">Responsável e atribuições</summary>
+            <select className="my-2 w-full rounded bg-slate-800 p-2 text-slate-100" aria-label={'Titular de '+a.name}
+              value={selected?.id??''} onChange={e=>dispatch({type:'SET_AREA_LEAD',area:a.id,employeeId:e.target.value})}>
+              <option value="">Automático · {roleModel(a.role).name}</option>
+              {crew.map(e=><option key={e.id} value={e.id}>{e.name} · {assessment(s,e)[0]}</option>)}
+            </select>
+            <p>{a.what}</p>
+            <p className="mt-1 text-xs">{a.skillEffect}</p>
+            <p className="mt-1 text-xs text-slate-300">{a.limit}</p>
+            {last&&<p className="mt-2">{clockLabel(last.hour)} · {last.name} · {last.report}</p>}
+            {daily&&<p className="mt-2">Última análise · {shortDate(daily.day)} às {clockLabel(daily.hour)} · {daily.name}</p>}
+          </details>
+        </section>
+      })}
+    </div>
+    <details className="mt-3 rounded-lg border border-slate-600 p-3">
+      <summary className="cursor-pointer font-semibold">Tarefas do chão de fábrica</summary>
+      <MovementLeads/>
+    </details>
+  </Card>
 }

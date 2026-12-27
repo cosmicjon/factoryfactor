@@ -1,10 +1,11 @@
+import {CEO,Licenses,Waste} from './Licenses'
 import {ClosingPanel,BalanceSummary} from './ClosingPanel'
 import {cashGroups} from '../../game/closing'
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useState } from 'react';
 
 import { operationalDiagnosis } from '../../game/advisory';
-import { DAYS_PER_MONTH, gameDate, shortDate } from '../../game/calendar';
+import { DAYS_PER_MONTH, clockTime, shortDate } from '../../game/calendar';
 import {
   CREDIT_UNLOCK_DAY,
   EQUITY_UNLOCK_DAY,
@@ -381,12 +382,11 @@ function EquityCard() {
           hint="Cada dia que fecha no azul distribui a fatia contratada antes de sobrar para reinvestimento."
         >
           {state.shareholders.map((holder) => {
-            const date = gameDate(holder.enteredDay);
             return (
               <Row
                 key={holder.investorId}
                 label={holder.name}
-                hint={`entrou em ${date.monthShort}/A${date.year} com ${formatMoney(holder.invested)}`}
+                hint={`entrou em ${shortDate(holder.enteredDay)} com ${formatMoney(holder.invested)}`}
                 value={`${(holder.equity * 100).toFixed(0)}% · ${formatMoney(
                   holder.dividendsPaid,
                 )} em dividendos`}
@@ -488,7 +488,7 @@ export function FinanceStation() {
   const week = dre(state, 7);
   const notes = operationalDiagnosis(state);
   const today = dayOf(state.hour);
-  const date = gameDate(today);
+
 
   const credito = isUnlocked(state, 'financiamento');
   const capital = isUnlocked(state, 'acionistas');
@@ -505,7 +505,7 @@ export function FinanceStation() {
         title="📊 Finanças"
         subtitle="Duas contas diferentes: o extrato mostra o dinheiro entrando e saindo do caixa; o resultado mostra se a operação se paga."
       />
-<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><BalanceSummary/><PanelActions actions={[{tab:"Fechamentos",label:"Ajustar ciclos"},{"tab": "Extrato", "label": "Consultar extrato"}, {"tab": "Resultado", "label": "Ver lucro e gastos"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+<HorizontalPanels label="Seções do painel" tabs={[{label:"Resumo",content:<><BalanceSummary/><Waste/><PanelActions actions={[{tab:"Fechamentos",label:"Ajustar ciclos"},{"tab": "Extrato", "label": "Consultar extrato"}, {"tab": "Resultado", "label": "Ver lucro e gastos"}]}/><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Stat
           label="Caixa"
           value={formatMoney(state.cash)}
@@ -554,6 +554,7 @@ export function FinanceStation() {
           tone={divida === 0 ? 'good' : debtPressure(state) > 0.35 ? 'bad' : 'warn'}
         />
       </div></>},
+{label:"Licenças e Certificados",content:<Licenses/>},{label:"CEO Ranking",content:<CEO/>},
 {label:"Fechamentos",content:<ClosingPanel/>},
 {label:"Resultado",content:<><Card
         className="mb-5"
@@ -616,8 +617,7 @@ export function FinanceStation() {
           hint="Banco não empresta para fábrica recém-aberta."
         >
           <Empty>
-            Nenhuma instituição atende esta fábrica ainda. A mesa de crédito abre com{' '}
-            {CREDIT_UNLOCK_DAY} dias de operação — faltam {Math.max(0, CREDIT_UNLOCK_DAY - today)}.
+            Nenhuma instituição atende esta fábrica ainda. A mesa de crédito abre em {shortDate(CREDIT_UNLOCK_DAY)}.
           </Empty>
         </Card>
       )}</>},
@@ -630,9 +630,7 @@ export function FinanceStation() {
           hint="Fundo de participação só olha empresa com um ano de estrada e resultado recorrente."
         >
           <Empty>
-            A mesa de investidores abre com {EQUITY_UNLOCK_DAY} dias (1 ano) de operação. Hoje é{' '}
-            {date.dayOfMonth} de {date.monthName} do ano {date.year} — faltam{' '}
-            {Math.max(0, EQUITY_UNLOCK_DAY - today)} dias.
+            A mesa de investidores abre em {shortDate(EQUITY_UNLOCK_DAY)}.
           </Empty>
         </Card>
       )}</>},
@@ -695,7 +693,7 @@ export function FinanceStation() {
           {entries.map((row,i)=><details key={row.day+row.category+i}>
             <summary><span className="statement"><span>{shortDate(row.day)} · {categoryLabel(row.category)}</span>
               <b className={row.amount<0?'paid':'received'}>{formatMoney(row.amount)}</b></span></summary>
-            {row.items.map(e=><p key={e.id}>{String(e.hour).padStart(2,'0')}h · {e.description} · {formatMoney(e.amount)}</p>)}
+            {row.items.map(e=><p key={e.id}>{clockTime(e.hour)} · {e.description} · {formatMoney(e.amount)}</p>)}
           </details>)}
           </div>
         )}

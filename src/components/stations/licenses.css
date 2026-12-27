@@ -1,0 +1,17 @@
+.ff-license{background:#102c3b;color:#f5fafb;border:1px solid #375669;border-radius:14px;padding:16px;margin:0 0 14px;line-height:1.45;font-size:14px;font-variant-numeric:tabular-nums}
+.ff-license h3{font-size:20px;font-weight:700;margin:5px 0}
+.ff-license summary{cursor:pointer;font-weight:600}
+.ff-license p,.ff-license small{color:#c2d4de;margin:7px 0 12px}
+.ff-license ol{margin:14px 0 22px}
+.ff-license li,.ff-license h4,.ff-breakdown span{display:flex;gap:12px;align-items:center}
+.ff-license li{border-top:1px solid #385362;padding:9px 0}
+.ff-license time{min-width:80px;font-size:12px}
+.ff-license li[aria-current],.ff-license>b{color:#ffc570;font-weight:700}
+.ff-license article,.ff-breakdown{background:#1c4051;margin:8px 0;border-radius:10px;padding:12px}
+.ff-license article{border-left:4px solid #cc936a}
+.ff-license article:nth-of-type(2){border-color:#bfd3e4}
+.ff-license article:nth-of-type(3){border-color:#f1bf54}
+.ff-license article p{margin:4px 0}
+.ff-license h4,.ff-breakdown span{justify-content:space-between;font-weight:600}
+.ff-license h4 b,.ff-breakdown b{color:#86ecd0}
+.ff-license progress{width:100%;accent-color:#78debc}

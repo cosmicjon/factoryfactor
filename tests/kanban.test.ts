@@ -78,7 +78,7 @@ function run(mode: Mode, n = 1) {
         assert.ok(
           Math.abs(
             l.qty -
-              (stockTotal(before, l.itemId) - (s.totalProduced - before.totalProduced) * 1.8) *
+              (stockTotal(before, l.itemId) - (s.totalProduced - before.totalProduced) * 1.8 * 1.018) *
                 (1 - 0.0002 * 0.2),
           ) < 1e-6,
         );
@@ -114,7 +114,7 @@ const both = tick(shared);
 assert.equal(both.movement!.cycles!.length, 2);
 assert.ok(both.totalProduced > 7);
 assert.ok(
-  Math.abs(220 - both.totalProduced * 1.8 - stockTotal(both, 'aco-1020') / (1 - 0.00004)) < 1e-6,
+  Math.abs(220 - both.totalProduced * 1.8 * 1.018 - stockTotal(both, 'aco-1020') / (1 - 0.00004)) < 1e-6,
 );
 assert.ok(stored(both, 'aco-1020') > 0);
 console.log('PASS · duas bancadas e estoque compartilhado');

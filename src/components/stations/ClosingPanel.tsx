@@ -10,7 +10,7 @@ export function BalanceSummary({sales=false}:{sales?:boolean}){
  const o=outlook(state)
  const next=o.next
  return <section className="settlement">
-  <h3>{sales?'Recebimento do balcão':'Próximo fechamento'} · {shortDate(sales?due(c):next.date)} às 00h</h3>
+  <h3>{sales?'Recebimento do balcão':'Próximo fechamento'} · {shortDate(sales?due(c):next.date)} às 00:00</h3>
   {sales?<><p>As coletas concluídas de {range(c)} entram no caixa junto com a folha.</p>
   <div className="money-line">Balcão a receber <b>{money(c.sales)}</b></div>
   <div className="money-line">Folha a pagar <b>{money(c.cost)}</b></div>
@@ -32,7 +32,7 @@ export function ClosingPanel(){
  return <div className="settlement">
   <h3>Agenda financeira</h3>
   {scheduleOf(state).map(r=><div className="money-line" key={r.date}>
-    <div><b>{shortDate(r.date)} · 00h</b><small>{r.names.join(' · ')}</small></div>
+    <div><b>{shortDate(r.date)} · 00:00</b><small>{r.names.join(' · ')}</small></div>
     <b>{money(r.income-r.expenses)}</b>
   </div>)}
   <h3>Ciclos de pagamento</h3>

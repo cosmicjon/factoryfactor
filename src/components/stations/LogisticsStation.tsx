@@ -1,6 +1,7 @@
 import { ItemIcon } from '../ui/ItemIcon';
 import {contractStage,needsDispatch,inTransit,counterStock, contractStock } from '../../game/finished-goods';
 import { ExpeditionInventory } from '../ui/ExpeditionInventory';
+import { ItemCatalog } from '../ui/ItemCatalog';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { useEffect, useRef, useState } from 'react';
 
@@ -571,11 +572,10 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
                 dia.
               </Empty>
             ) : (
-              <div className="space-y-3">
-                {open.map((contract) => (
-                  <ProposalCard key={contract.id} contract={contract} />
-                ))}
-              </div>
+              <ItemCatalog label="Propostas de clientes" items={open.map(contract => ({
+                id:contract.id, icon:contract.productId, name:contract.client, notice:'offer-'+contract.id,
+                detail:<div tabIndex={-1} data-notice={'offer-'+contract.id}><ProposalCard contract={contract}/></div>
+              }))} />
             )}
           </Card>
 
@@ -583,11 +583,11 @@ export function LogisticsStation({pending=[]}:{pending?:import('../../visual/mod
             {activeContracts.length === 0 ? (
               <Empty>Nenhum contrato em andamento.</Empty>
             ) : (
-              <div className="space-y-3">
-                {activeContracts.map((contract) => (
-                  <ContractCard key={contract.id} contract={contract} />
-                ))}
-              </div>
+              <ItemCatalog label="Acompanhar contratos" items={activeContracts.map(contract => ({
+                id:contract.id, icon:contract.productId, name:contract.client,
+                status:needsDispatch(state,contract) ? 'Prazo · '+shortDate(contract.nextDueDay) : 'Em trânsito',
+                detail:<ContractCard contract={contract}/>
+              }))} />
             )}
           </Card>
 

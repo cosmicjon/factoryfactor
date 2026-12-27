@@ -1,3 +1,4 @@
+import {shortDate} from './calendar'
 import {outlook,book} from './closing'
 // Financiamento, avaliação da empresa e entrada de acionistas.
 //
@@ -133,7 +134,7 @@ export function missingForLender(state: GameState, lender: LenderModel): string[
   const day = dayOf(state.hour);
 
   if (day < lender.requiresDays) {
-    missing.push(`${lender.requiresDays - day} dia(s) de operação`);
+    missing.push(`Disponível em ${shortDate(lender.requiresDays)}`);
   }
   if (state.reputation < lender.requiresReputation) {
     missing.push(`reputação ${lender.requiresReputation} (hoje ${state.reputation.toFixed(0)})`);
@@ -366,7 +367,7 @@ export function missingForInvestor(state: GameState, investor: InvestorModel): s
   const day = dayOf(state.hour);
 
   if (day < EQUITY_UNLOCK_DAY) {
-    missing.push(`${EQUITY_UNLOCK_DAY - day} dia(s) para completar 1 ano de operação`);
+    missing.push(`Disponível em ${shortDate(EQUITY_UNLOCK_DAY)}`);
   }
   const value = valuation(state).value;
   if (value < investor.requiresValuation) {

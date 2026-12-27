@@ -1,3 +1,4 @@
+import {shortDate} from './calendar'
 // Metas de curto prazo. O roteiro de abertura ensina os controles; as metas
 // dizem para onde ir depois que ele acaba — que era exatamente o que faltava.
 //
@@ -89,7 +90,7 @@ export function goals(state: GameState): GoalView[] {
       target: 1,
       display:
         state.history.length < 3
-          ? `aguardando o fechamento do dia ${state.history.length + 1} de 3`
+          ? `aguardando fechamento de ${shortDate(state.history.length + 1)}`
           : week.result > 0
             ? 'no azul'
             : `faltam R$ ${Math.abs(week.result).toFixed(0)}`,
@@ -234,11 +235,11 @@ export function goals(state: GameState): GoalView[] {
     id: 'noventa-dias',
     title: 'Primeira semana de operação',
     why:
-      'O capital de giro inicial abre no dia 7, com limite de R$ 5 mil. A fábrica ' +
+      'O capital de giro inicial abre em 07/jan/A1, com limite de R$ 5 mil. A fábrica ' +
       'pode tomar dinheiro para crescer — e passa a pagar parcela todo mês, tenha vendido ou não.',
     current: Math.min(day, CREDIT_UNLOCK_DAY),
     target: CREDIT_UNLOCK_DAY,
-    display: `dia ${Math.min(day, CREDIT_UNLOCK_DAY)} de ${CREDIT_UNLOCK_DAY}`,
+    display: `Abertura em ${shortDate(CREDIT_UNLOCK_DAY)}`,
     done: day >= CREDIT_UNLOCK_DAY,
   });
 
@@ -251,7 +252,7 @@ export function goals(state: GameState): GoalView[] {
         'cobra parcela — cobra uma fatia da empresa e do resultado de todo dia no azul.',
       current: Math.min(day, EQUITY_UNLOCK_DAY),
       target: EQUITY_UNLOCK_DAY,
-      display: `dia ${Math.min(day, EQUITY_UNLOCK_DAY)} de ${EQUITY_UNLOCK_DAY}`,
+      display: `Abertura em ${shortDate(EQUITY_UNLOCK_DAY)}`,
       done: day >= EQUITY_UNLOCK_DAY,
     });
   }

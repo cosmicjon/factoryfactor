@@ -37,7 +37,7 @@ for(const phase of [.55,.62,.73]){
  const [x,z]=alongDockPath(sale.flow.waypoints!,travel(sale.flow,phase));
  assert.ok(Math.hypot(x-23,z-5)<1e-6);
 }
-assert.deepEqual(alongDockPath(sale.flow.waypoints!,travel(sale.flow,.99)),DOCKS[3].street);
+assert.deepEqual(alongDockPath(sale.flow.waypoints!,travel(sale.flow,.99)),[26.45,DOCKS[3].point[1]]);
 assert.equal(frame.sold,b.today.sold);
 assert.equal(frame.pendingSales.length,0);
 const immediate=sample(1).replay;

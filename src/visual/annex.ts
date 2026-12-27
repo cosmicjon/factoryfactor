@@ -32,3 +32,27 @@ export function approach(s: GameState | undefined, [x, z]: Point): Point[] {
   }
   return [];
 }
+
+// One perimeter for rendering and routing. Adjacent plots share the floor,
+// so the old outside edge disappears as soon as the next plot is attached.
+export type AnnexEdge={x:number;z:number;length:number;alongX:boolean;gate?:[number,number]}
+export function annexEdges(lots:readonly (typeof plots)[number][]){
+ const edges:AnnexEdge[]=[]
+ for(const p of lots)for(const sign of [-1,1]){
+   if(!lots.some(q=>q.x===p.x&&q.z===p.z+20*sign))
+     edges.push({x:p.x,z:p.z+10*sign,length:24,alongX:true})
+   if(lots.some(q=>q.z===p.z&&q.x===p.x+24*sign))continue
+   const x=p.x+12*sign,center=Math.sign(p.z)*16-p.z
+   edges.push({x,z:p.z,length:20,alongX:false,
+     gate:Math.abs(x)===lotOrigin-12?[center-2.1,center+2.1]:undefined})
+ }
+ return edges
+}
+export function solidEdges(edge:AnnexEdge){
+ const {length,gate,x,z,alongX}=edge
+ const spans=gate?[[-length/2,gate[0]],[gate[1],length/2]]:[[-length/2,length/2]]
+ return spans.map(([a,b])=>({
+   x:x+(alongX?(a+b)/2:0),z:z+(alongX?0:(a+b)/2),
+   w:alongX?b-a:.38,d:alongX?.38:b-a
+ }))
+}

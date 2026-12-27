@@ -1,3 +1,4 @@
+import {initCareer} from './game/achievements'
 import {prepareAlertAudio} from './visual/alert-audio';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
@@ -117,6 +118,7 @@ export default function App() {
 
   const start = (mode: StartMode): boolean => {
     const initialState = createSession(mode, settings);
+    if(mode==='new')initCareer(initialState,'standard')
     if (!prepareSession(initialState)) return false;
     if(initialState.tutorialCompleted)prepareAlertAudio();
     setSaved(initialState.persistenceEnabled ? initialState : null);

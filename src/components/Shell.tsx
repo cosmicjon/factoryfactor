@@ -62,7 +62,7 @@ export function Header() {
           </span>
           <span
             className="rounded-md bg-slate-800 px-3 py-1.5 tabular-nums text-slate-200"
-            title={`Dia ${day} de operação · ${date.dayOfMonth} de ${date.monthName} do ano ${date.year}`}
+            title={`${date.dayOfMonth} de ${date.monthName} do ano ${date.year}`}
           >
             <span className="font-medium">
               {String(date.dayOfMonth).padStart(2, '0')} {date.monthShort}
@@ -75,7 +75,6 @@ export function Header() {
             <span className={shiftLabel(state.hour) === 'Dia' ? 'text-amber-300' : 'text-indigo-300'}>
               {shiftLabel(state.hour)}
             </span>
-            <span className="ml-2 text-xs text-slate-500">d{day}</span>
           </span>
 
           <div

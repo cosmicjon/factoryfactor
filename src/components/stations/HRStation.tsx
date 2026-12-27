@@ -4,6 +4,9 @@ import { regularHours } from '../../game/schedule';
 import { RolePicker } from '../ui/RolePicker';
 import {useContext,Component, type ReactNode, useState} from 'react'
 import {CandidateReview,EmployeeDetails} from '../People'
+import {DELEGATION_AREAS,delegateFor} from '../../game/delegation';
+import {jobs,type Job} from '../../game/movement';
+import { ItemCatalog } from '../ui/ItemCatalog';
 import { ItemIcon } from '../ui/ItemIcon';
 import { NoticeFocus, HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 import { CareerControls, OvertimePanel } from './WorkforcePanels';
@@ -81,6 +84,7 @@ function EmployeeCard({ employee }: { employee: Employee }) {
 
   return (
     <div
+      tabIndex={-1} data-notice={'staff-'+employee.id}
       className={`rounded-lg border p-3 ${
         emRisco ? 'border-rose-800/60 bg-rose-950/20' : 'border-slate-700/50 bg-slate-900/50'
       }`}
@@ -89,17 +93,25 @@ function EmployeeCard({ employee }: { employee: Employee }) {
         <div>
           <h4 className="text-sm font-medium text-slate-100">{employee.name}</h4>
           <p className="text-xs text-slate-400">
-            <ItemIcon id={role.roleId} size={30} />{role.name} · admitido no dia {employee.hiredDay}
+            <ItemIcon id={role.roleId} size={30} />{role.name} · admitido em {shortDate(employee.hiredDay)}
           </p>
         </div>
         <Badge tone={station ? 'emerald' : 'slate'}>{station ?? 'Sem máquina'}</Badge>
       </div>
 
+      <div className="my-2 text-xs text-slate-300">
+        {DELEGATION_AREAS.filter(a=>a.role===employee.role).map(a=><p key={a.id}>{a.name} · {
+          !state.delegation?.[a.id]?'Manual':
+          state.areaLeads?.[a.id]===employee.id?'Titular':
+          delegateFor(state,a.id)?.id===employee.id?'Responsável neste turno':'Apoio'
+        }</p>)}
+        {(Object.keys(jobs) as Job[]).filter(j=>state.movementLeads?.[j]===employee.id).map(j=><p key={j}>{jobs[j]} · Prioridade</p>)}
+      </div>
       <CareerControls employee={employee}/>
       {emRisco && (
         <p className="mt-2 rounded-md bg-rose-950/50 px-3 py-1.5 text-xs text-rose-300">
           Procurando outro emprego há {employee.lowMoraleDays} dia(s). Se a satisfação não subir,
-          pede demissão em {diasParaSair} dia(s) e leva a experiência junto.
+          pede demissão em {shortDate(dayOf(state.hour)+diasParaSair)} e leva a experiência junto.
         </p>
       )}
 
@@ -183,7 +195,7 @@ function ClimateCard() {
           <ul className="mt-1.5 space-y-1 text-sm text-rose-200">
             {climate.leaving.map(({ employee, daysLeft }) => (
               <li key={employee.id}>
-                • {employee.name} — {daysLeft} dia(s) · {employee.retention?.notice?employee.retention.reason:'satisfação crítica'}
+                • {employee.name} — {shortDate(dayOf(state.hour)+daysLeft)} · {employee.retention?.notice?employee.retention.reason:'satisfação crítica'}
               </li>
             ))}
           </ul>
@@ -295,8 +307,8 @@ class RecruitmentBoundary extends Component<{ children: ReactNode }> {
 function RecruitmentCard() {
   const { state, dispatch } = useGame();
   const day = dayOf(state.hour);
-  const filterOperator=useContext(NoticeFocus)==='operador';
-  const [filter,selectRole]=useState<import('../../game/types').RoleId|''>(filterOperator?'operador':'')
+  const focus=useContext(NoticeFocus);
+  const [filter,selectRole]=useState<import('../../game/types').RoleId|''>(ROLE_MODELS.find(r=>r.roleId===focus)?.roleId??'')
   const restam = poolRemaining(state);
   const ultimo = state.recruitment?.lastChannel;
 
@@ -355,14 +367,14 @@ function RecruitmentCard() {
                 disabled={espera > 0 || semCaixa}
                 title={
                   espera > 0
-                    ? `Disponível em ${espera} dia(s)`
+                    ? `Disponível em ${shortDate(day+espera)}`
                     : semCaixa
                       ? 'Caixa insuficiente'
                       : undefined
                 }
                 onClick={() => dispatch({ type: 'SEARCH_CANDIDATES', channel: channel.channel, role:filter||undefined })}
               >
-                {espera > 0 ? `Aguarde ${espera} dia(s)` : 'Procurar por aqui'}
+                {espera > 0 ? `Aguarde até ${shortDate(day+espera)}` : 'Procurar por aqui'}
               </Button>
             </div>
           );
@@ -500,16 +512,17 @@ export function HRStation() {
 {label:"Funcionários",content:<><Card
         className="mb-5"
         title="Sua equipe"
-        hint="Salário, satisfação e cansaço de cada pessoa, com os fatores que estão puxando a satisfação para baixo."
+        hint="Selecione uma pessoa para consultar a ficha, ajustar o salário ou mudar o posto."
       >
         {state.employees.length === 0 ? (
           <Empty>Ninguém contratado ainda. A fábrica está parada.</Empty>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {state.employees.map((employee) => (
-              <EmployeeCard key={employee.id} employee={employee} />
-            ))}
-          </div>
+          <ItemCatalog label="Fichas da equipe" items={state.employees.map(employee => ({
+            id:employee.id, icon:employee.role, name:employee.name, notice:'staff-'+employee.id,
+            status:employee.retention?.notice ? 'Aviso de saída' : employee.lowMoraleDays ? 'Satisfação crítica' :
+              employee.retention?.request ? 'Pedido pendente' : undefined,
+            detail:<EmployeeCard employee={employee} />
+          }))} />
         )}
       </Card></>},
 {label:"Contratação",content:<>{canHire ? (
@@ -520,7 +533,7 @@ export function HRStation() {
       ) : (
         <Empty>Siga o roteiro de abertura para liberar a contratação.</Empty>
       )}</>},
-{label:"Jornada",content:<><Schedule/><OvertimePanel/><p className="text-sm text-slate-300">Folgas e intervalos não entram na folha por hora. Solicitações de horas extras aparecem aqui e na fábrica às 17h quando há ordens pendentes e operadores disponíveis.</p></>},
+{label:"Jornada",content:<><Schedule/><OvertimePanel/><p className="text-sm text-slate-300">Folgas e intervalos não entram na folha por hora. Solicitações de horas extras aparecem aqui e na fábrica às 17h para operadores do turno comercial com ordens pendentes.</p></>},
 {label:"Delegação",content:<><DelegationCard /></>},
 {label:"Clima",content:<><ClimateCard /></>},
 {label:"Organização",content:<><Card

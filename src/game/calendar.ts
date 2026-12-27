@@ -83,3 +83,14 @@ export const monthStart = (day: number): number =>
 
 /** Hora absoluta em que começa o dia informado. */
 export const hourOfDayStart = (day: number): number => (day - 1) * HOURS_PER_DAY;
+
+// Only historical event text. D1, D2 and D3 without an hour are dock identifiers.
+export function eventDateText(text:string){
+  return text.replace(/\b(0?[1-9]|1[0-2]):([0-5]\d) (AM|PM)\b/g,(_,h,m,period)=>clockTime(+h%12+(period==='PM'?12:0),+m))
+    .replace(/\bD(\d+)\s*·\s*(\d{1,2})h\b/g,(_,day,h)=>shortDate(+day)+' · '+clockTime(+h))
+    .replace(/\b[Dd]ia (\d+)\b/g,(_,day)=>shortDate(+day))
+}
+export function clockTime(hour:number,minutes=0){
+  const h=Math.floor(hour)%24
+  return String(h).padStart(2,'0')+':'+String(minutes).padStart(2,'0')
+}

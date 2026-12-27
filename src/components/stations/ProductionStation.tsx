@@ -1,3 +1,6 @@
+import {staffedShift,machineHours} from '../../game/schedule'
+import {bayName,bayOrder,salePrice} from '../../game/machine-sales';
+import { ItemCatalog } from '../ui/ItemCatalog';
 import {signals} from '../People'
 import {assessment} from '../../game/attributes'
 import { ItemIcon } from '../ui/ItemIcon';
@@ -8,8 +11,7 @@ import { useState } from 'react';
 
 import {
   EQUIPMENT_MODELS,
-  SHIFT_END,
-  SHIFT_START,
+
   TOOL_MODELS,
   equipmentModel,
   toolModel,
@@ -21,7 +23,7 @@ import {
   equipmentReport,
   formatInt,
   formatMoney,
-  isDayShift,
+
   isRunningNow,
   isUnlocked,
   plantCapacity,
@@ -55,6 +57,11 @@ const FAMILY_LABEL: Record<string, string> = {
 
 function EquipmentCard({ eq }: { eq: Equipment }) {
   const { state, dispatch } = useGame();
+  const [remove,setRemove]=useState<'options'|'sell'|'discard'|null>(null);
+  const bay=bayOrder(state)[state.equipment.indexOf(eq)];
+  const offer=salePrice(eq);
+  const blocked=eq.status==='operando'?'Desligue a máquina para retirá-la.':
+    eq.status==='manutencao'?'Aguarde o fim da manutenção.':'';
   const [sheetOpen, setSheetOpen] = useState(false);
   const report = equipmentReport(state, eq);
   const model = report.model;
@@ -76,12 +83,12 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
 
   // Ligada, mas fora do turno: informação que antes não existia em lugar nenhum.
   const offShift = eq.status === 'operando' && !isRunningNow(state, eq);
-  const hoursPerDay = eq.nightShift ? 24 : SHIFT_END - SHIFT_START;
+  const hoursPerDay = machineHours(state,eq,state.hour,state.hour+24);
 
   return (
     <Card
       title={<> <ItemIcon id={model.modelId} size={26} />{model.name}</>}
-      hint={model.description}
+      hint={bayName(state,bay)}
       action={
         <span className="flex items-center gap-1.5">
           {offShift && <Badge tone="slate">fora do turno</Badge>}
@@ -129,7 +136,33 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
             {corrective ? 'Consertar' : 'Mandar revisar'} · {formatMoney(serviceCost)}
           </Button>
         )}
+        <Button variant="ghost" onClick={()=>setRemove(remove?null:'options')}>
+          {remove?'Fechar retirada':'Vender ou descartar'}
+        </Button>
       </div>
+      {remove&&<section className="mb-4 rounded-lg border border-slate-600 bg-slate-900/60 p-3 text-sm" aria-label="Retirada de máquina">
+        <strong>{model.name} · Vaga {bay+1}</strong>
+        <p className="my-2 text-slate-300">{Math.round(eq.integrity)}% de integridade · {formatInt(eq.hoursRun)} h de uso</p>
+        {blocked?<p className="text-amber-300">{blocked}</p>:<>
+          <p className="mb-2">Os operadores ficam disponíveis e as ferramentas voltam ao estoque. As ordens continuam na fila.</p>
+          {state.equipment.length===1&&<p className="mb-2 text-amber-300">Esta é a última máquina. A produção ficará parada até você instalar e ligar outra.</p>}
+          {remove==='options'?<>
+            <p className="mb-3 text-xs text-slate-300">{offer>0?'A oferta considera a integridade e as horas de uso. O pagamento é imediato.':'Sem oferta de revenda. Você pode consertar a máquina ou descartá-la.'}</p>
+            <div className="flex flex-wrap gap-2">
+              {offer>0&&<Button variant="success" onClick={()=>setRemove('sell')}>Vender por {formatMoney(offer)}</Button>}
+              <Button variant="ghost" onClick={()=>setRemove('discard')}>Descartar sem receber</Button>
+            </div>
+          </>:<>
+            <p className="mb-3 text-amber-200">{remove==='sell'?'Receber '+formatMoney(offer)+' e liberar a vaga?':'Descartar sem receber nada e liberar a vaga?'} A retirada é definitiva.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="ghost" onClick={()=>setRemove(null)}>Cancelar</Button>
+              <Button variant={remove==='sell'?'success':'danger'} onClick={()=>dispatch({type:'REMOVE_EQUIPMENT',equipmentId:eq.id,mode:remove,amount:remove==='sell'?offer:0})}>
+                {remove==='sell'?'Confirmar venda':'Confirmar descarte'}
+              </Button>
+            </div>
+          </>}
+        </>}
+      </section>}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
@@ -166,8 +199,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
         )}
         {offShift && (
           <p className="rounded-md bg-slate-800/70 px-3 py-1.5 text-xs text-slate-300">
-            Ligada, mas fora do horário de trabalho ({SHIFT_START}h às {SHIFT_END}h). Volta a
-            produzir às {String(SHIFT_START).padStart(2, '0')}:00 — ou ligue o turno da noite abaixo.
+            Máquina ligada, aguardando a equipe. Confira os turnos, folgas e intervalos em Equipe → Jornada.
           </p>
         )}
         {eq.integrity < 30 && eq.status !== 'manutencao' && (
@@ -322,20 +354,20 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
               variant={eq.nightShift ? 'ghost' : 'primary'}
               onClick={() => dispatch({ type: 'SET_NIGHT_SHIFT', equipmentId: eq.id, enabled: false })}
             >
-              Só das {SHIFT_START}h às {SHIFT_END}h
+              Seguir escala
             </Button>
             <Button
               size="sm"
               variant={eq.nightShift ? 'primary' : 'ghost'}
               onClick={() => dispatch({ type: 'SET_NIGHT_SHIFT', equipmentId: eq.id, enabled: true })}
             >
-              24 horas
+              Estender comercial
             </Button>
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
             {eq.nightShift
-              ? 'Turno da noite ligado: a hora do operador custa 60% a mais e o cansaço sobe rápido. Cansaço alto derruba ritmo e acabamento.'
-              : 'À noite a máquina para e a equipe descansa. É a opção mais barata e mantém o acabamento estável.'}
+              ? 'O operador comercial pode trabalhar fora do turno com adicional de 60%. Folgas e intervalos continuam valendo.'
+              : 'A máquina segue o turno dos operadores em Equipe → Jornada.'}
           </p>
         </div>
       </div>
@@ -346,6 +378,7 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
             Ficha da máquina
           </p>
+          <p className="mb-2 text-sm">{model.description}</p>
           <div className="grid gap-x-6 md:grid-cols-2">
             <div>
               <Row
@@ -387,6 +420,9 @@ function EquipmentCard({ eq }: { eq: Equipment }) {
 export function ProductionStation() {
   const { state, dispatch } = useGame();
   const canTool = isUnlocked(state, 'ferramentas');
+  const free=bayOrder(state).slice(state.equipment.length);
+  const [chosen,setChosen]=useState<number>();
+  const bay=chosen!==undefined&&free.includes(chosen)?chosen:free[0];
   const running = state.equipment.filter((e) => isRunningNow(state, e)).length;
   const avgIntegrity =
     state.equipment.reduce((s, e) => s + e.integrity, 0) / Math.max(1, state.equipment.length);
@@ -400,7 +436,7 @@ export function ProductionStation() {
         <Stat
           label="Produzindo agora"
           value={`${plantCapacity(state).toFixed(1)} peças/h`}
-          sub={isDayShift(state.hour) ? 'horário comercial' : `fora do expediente · ${clockLabel(state.hour)}`}
+          sub={staffedShift(state) ? 'equipe em turno' : clockLabel(state.hour)}
         />
         <Stat
           label="Entrega por dia"
@@ -419,7 +455,12 @@ export function ProductionStation() {
           tone={avgIntegrity > 60 ? 'good' : avgIntegrity > 25 ? 'warn' : 'bad'}
         />
       </div><div className="compact-list">{state.equipment.map(eq=>{const report=equipmentReport(state,eq);return <article key={eq.id}><div><strong><ItemIcon id={eq.modelId} size={28} />{report.model.name}</strong><small>{report.blocker??(isRunningNow(state,eq)?'Em operação':eq.status==='operando'?'Fora do turno':STATUS_LABEL[eq.status])}</small></div><span className="list-value">{Math.round(eq.integrity)}%<small>estado</small></span></article>;})}</div><details className="panel-details"><summary>Como a produção automática funciona</summary><p className="mb-4 rounded border border-slate-600 p-3 text-sm">Procura estimada do balcão: {Math.round(expectedCounterSales(state))} peças/dia. A produção automática mantém cerca de um dia dessa procura em estoque, além das necessidades de contratos. Use ordens para definir lotes.</p></details></>},
-{label:"Máquinas",content:<><div className="space-y-4">
+{label:"Máquinas",content:<>
+        {free.length>0&&<div className="mb-3">
+          <p className="mb-2 text-sm">{state.equipment.length===0?'Nenhuma máquina instalada. ':''}{free.length===1?'1 vaga livre':free.length+' vagas livres'}. Para mudar o uso do espaço, abra Construção.</p>
+          <PanelActions actions={[{tab:'Comprar máquina',label:'Instalar em vaga livre'}]}/>
+        </div>}
+        <div className="space-y-4">
         {state.equipment.map((eq) => (
           <EquipmentCard key={eq.id} eq={eq} />
         ))}
@@ -474,9 +515,8 @@ export function ProductionStation() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
             À venda
           </p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {TOOL_MODELS.map((model) => (
-              <div key={model.modelId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
+          <ItemCatalog label="Ferramentas à venda" items={TOOL_MODELS.map(model => ({
+              id: model.modelId, name: model.name, detail: <div key={model.modelId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
                 <div className="flex items-start justify-between gap-2">
                   <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.modelId} size={36} />{model.name}</h4>
                   <Badge tone="sky">
@@ -511,8 +551,7 @@ export function ProductionStation() {
                   </Button>
                 </div>
               </div>
-            ))}
-          </div>
+            }))}/>
         </Card>
       )}{!canTool && <Empty>Ferramentas serão liberadas pelo roteiro de abertura.</Empty>}</>},
 {label:"Comprar máquina",content:<><Card
@@ -520,9 +559,15 @@ export function ProductionStation() {
         title="Comprar máquina"
         hint="Cada máquina nova precisa dos próprios operadores — comprar sem contratar não aumenta produção nenhuma."
       >
-        <div className="grid gap-3 md:grid-cols-2">
-          {EQUIPMENT_MODELS.map((model) => (
-            <div key={model.modelId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
+        <div className="mb-3">
+          {free.length?<label className="text-sm">Local de instalação
+            <select className="mt-1 block w-full rounded-md border border-slate-600 bg-slate-900 p-2" value={bay} onChange={e=>setChosen(Number(e.target.value))}>
+              {free.map(n=><option key={n} value={n}>{bayName(state,n)}</option>)}
+            </select>
+          </label>:<p className="text-sm text-amber-300">Sem vaga livre. Retire uma máquina ou crie uma vaga em Construção.</p>}
+        </div>
+        <ItemCatalog label="Máquinas à venda" items={EQUIPMENT_MODELS.map(model => ({
+              id: model.modelId, name: model.name, detail: <div key={model.modelId} className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
               <div className="flex items-start justify-between gap-2">
                 <h4 className="text-sm font-medium text-slate-100"><ItemIcon id={model.modelId} size={36} />{model.name}</h4>
                 <Badge tone="violet">{FAMILY_LABEL[model.tag] ?? model.tag}</Badge>
@@ -540,15 +585,14 @@ export function ProductionStation() {
                 <span className="text-sm font-medium text-slate-200">{formatMoney(model.price)}</span>
                 <Button
                   size="sm"
-                  disabled={state.cash < model.price}
-                  onClick={() => dispatch({ type: 'BUY_EQUIPMENT', modelId: model.modelId })}
+                  disabled={!free.length||state.cash < model.price}
+                  onClick={() => {dispatch({ type: 'BUY_EQUIPMENT', modelId: model.modelId, bay });setChosen(undefined)}}
                 >
                   Comprar
                 </Button>
               </div>
             </div>
-          ))}
-        </div>
+          }))}/>
       </Card></>}]}/></div>
   );
 }

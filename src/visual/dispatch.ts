@@ -17,7 +17,7 @@ export function dispatchPlan(s:GameState){
  const m=s.movement;
  if(!m||m.hour!==s.hour)return {notices,span:0};
  const tasks=activity(m);
- const crew=s.employees.filter(e=>onDuty(s,e)&&!e.life?.pause);
+ const crew=s.employees.filter(e=>onDuty(s,e)&&!e.life?.pause&&!e.life?.training);
  const free=new Map<string,number>();
  const desk:Point=[8,10.45],stores:Point=[-18.7,4.6];
  function send(kind:Kind,key:string,sender:string,recipient:string,origin:Point,destination:Point){

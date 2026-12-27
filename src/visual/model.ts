@@ -3,8 +3,9 @@ import {storageAreas} from '../game/warehouse'
 import {access} from '../game/kanban'
 import type { FinishedLot } from '../game/finished-goods';
 import type { GameState, ViewId, RoleId } from '../game/types';
-import { equipmentPoint, warehousePoint, laboratoryPoint } from './plant-layout';
-import { equipmentReport, isDayShift, isRunningNow, techEffects, storageUsed, storageCapacity, finishedTotal, plantCapacity } from '../game/selectors';
+import {losses} from "../game/licensing"
+import { workshop,equipmentPoint, warehousePoint, laboratoryPoint } from './plant-layout';
+import { equipmentReport, isDayShift, isRunningNow, techEffects, finishedTotal } from '../game/selectors';
 import { itemModel } from '../game/content';
 import { DOCKS, FINISHED_ZONES, dockExitPath, type CargoStyle } from './dock-layout';
 
@@ -21,7 +22,7 @@ export const SECTORS: {id: ViewId; name: string; subtitle: string; color: string
 export const ROLE_COLORS: Record<RoleId,string> = {gestorRH:'#b290dc',operador:'#f0b83e',almoxarife:'#49bca6',manutencao:'#f08063',supervisor:'#7994dd',vendedor:'#e59bc0',pesquisador:'#e5eef5'};
 export const machinePoint = (index: number, state: GameState): Point => equipmentPoint(state, index);
 export const stockPoint = warehousePoint;
-export type Flow = {pickupTicket?:number;kanban?:boolean;pickupId?:string;fromLevel?:number;toLevel?:number;employeeId?:string;worker?:string;taskKey?:string;contractId?:string;id: string; kind:'reserva'|'material'|'producao'|'venda'|'recebimento'|'entrega'|'expedicao_balcao'; label:string; itemId:string; qty:number; unit:string; from:Point; to:Point; color:string; cargo?:CargoStyle; dock?:1|2|3; stage?:'aguardando'|'saida'; waypoints?:Point[]; lotId?:string; source?:FinishedLot['source']; orderId?:string; createdHour?:number};
+export type Flow = {plannedRoute?:Point[];pickupTicket?:number;kanban?:boolean;pickupId?:string;fromLevel?:number;toLevel?:number;employeeId?:string;worker?:string;taskKey?:string;contractId?:string;id: string; kind:'reserva'|'material'|'producao'|'venda'|'recebimento'|'entrega'|'expedicao_balcao'; label:string; itemId:string; qty:number; unit:string; from:Point; to:Point; color:string; cargo?:CargoStyle; dock?:1|2|3; stage?:'aguardando'|'saida'; waypoints?:Point[]; lotId?:string; source?:FinishedLot['source']; orderId?:string; createdHour?:number};
 export interface PendingSale {productId:string;label:string;qty:number;soldAtHour:number;lotId?:string;source?:FinishedLot['source'];orderId?:string;createdHour?:number}
 export interface Frame { focus?:{id:string;point:Point}; pendingSales:PendingSale[]; dispatchOpen:boolean; hour:number; produced:number; sold:number; flows:Flow[]; runningIds:string[]; reconciled:boolean }
 export const emptyFrame = (hour:number):Frame => ({hour,pendingSales:[],dispatchOpen:isDayShift(hour),produced:0,sold:0,flows:[],runningIds:[],reconciled:true});
@@ -32,6 +33,7 @@ const positive=(x:number)=>Math.max(0,x);
  * If reconciliation fails, display the real total but omit unverified cargo. */
 export function observeHour(before:GameState, after:GameState):Frame {
   const f=emptyFrame(after.hour);
+  f.dispatchOpen=staffedShift(after)||after.equipment.some(eq=>isRunningNow(after,eq));
   if(after.hour!==before.hour+1) return f;
   f.produced=positive(after.totalProduced-before.totalProduced);
   f.runningIds=after.workingEquipment??after.equipment.filter(eq=>eq.hoursRun>(before.equipment.find(e=>e.id===eq.id)?.hoursRun??eq.hoursRun)).map(eq=>eq.id);
@@ -76,7 +78,7 @@ export function observeHour(before:GameState, after:GameState):Frame {
           const id=b.itemId;
           const i=after.equipment.findIndex(e=>after.machineProducts?.[e.id]?.includes(p.id));
           f.flows.push({id:`${after.hour}:m:${p.id}:${id}`,taskKey:p.id,kind:'material',label:itemModel(id).name,itemId:id,
-            qty:qty*b.qty*(1-techEffects(before).materialSaving),unit:itemModel(id).unit,
+            qty:qty*b.qty*(1-techEffects(before).materialSaving)*(1+losses(before).scrap),unit:itemModel(id).unit,
             from:routes.source(id),to:machinePoint(Math.max(0,i),after),color:'#e8aa42'});
         }
       }
@@ -103,24 +105,26 @@ export function observeHour(before:GameState, after:GameState):Frame {
   }
   return f;
 }
-import { dayOff, atLunch } from '../game/schedule';
+import { dayOff, atLunch,inShift,absent,staffedShift } from '../game/schedule';
 export function employeePlace(state:GameState,index:number):{point:Point; working:boolean; sector:ViewId; task:string} {
  const e=state.employees[index];
  const eq=state.equipment.find(q=>q.id===e.station);
- if(dayOff(e,state.hour)) return {point:[-21,14],working:false,sector:'rh',task:e.retention?.absent===Math.floor(state.hour/24)+1?'Falta':'Folga'};
- const working=isDayShift(state.hour)||Boolean(eq&&isRunningNow(state,eq));
+ if(dayOff(e,state.hour)) return {point:[-21,14],working:false,sector:'rh',task:absent(e,state.hour)?'Falta':'Folga'};
+ const working=inShift(e,state.hour)||Boolean(eq&&isRunningNow(state,eq));
  const roleIndex=state.employees.slice(0,index).filter(p=>p.role===e.role).length;
  const offset=(roleIndex%4)*1.2;
+ const bench=workshop(state)
  const lab=laboratoryPoint(state,roleIndex%Math.max(1,state.laboratories));
  if(!working) return {point:[-21+(index%7)*1.3,14+Math.floor(index/7)*1.1],working:false,sector:'rh',task:'Fora do turno'};
  if(e.life?.pause || atLunch(e,state.hour)){const seat=state.employees.slice(0,index).filter(p=>!dayOff(p,state.hour)&&(p.life?.pause||atLunch(p,state.hour))).length;return {point:[-18.5+(seat%4),13.25-Math.floor(seat/4)],working:true,sector:'rh',task:atLunch(e,state.hour)?'Intervalo no RH':'Descanso no RH'};}
+ if(e.life?.training)return {point:[-17+offset,12],sector:'rh',task:'Em treinamento',working};
  if(e.role==='operador'&&eq) {const p=machinePoint(state.equipment.indexOf(eq),state);const slot=Math.max(0,eq.operators.indexOf(e.id));return {point:[p[0]+(slot-(eq.operators.length-1)/2)*.85,p[1]+1.65],working:true,sector:'producao',task:isRunningNow(state,eq)?'Na máquina':'Máquina parada'};}
  const inService=state.equipment.filter(q=>q.status==='manutencao');
  if(e.role==='manutencao'&&inService.length){const machine=inService[roleIndex%inService.length];const point=machinePoint(state.equipment.indexOf(machine),state);return {point:[point[0]+2.1,point[1]+.6],working:true,sector:'producao',task:'Revisão em curso'};}
  const targets:Record<RoleId,{point:Point;sector:ViewId;task:string}>={
  operador:{point:[-7+offset,6],sector:'producao',task:'Aguardando alocação'},
  almoxarife:{point:[-20+offset,3.8],sector:'estoque',task:'Almoxarifado'},
- manutencao:{point:[-7+offset,3.8],sector:'producao',task:state.equipment.some(q=>q.status==='manutencao')?'Revisão em curso':'Apoio de manutenção'},
+ manutencao:{point:[bench[0]+offset,bench[1]+1.4],sector:'producao',task:state.equipment.some(q=>q.status==='manutencao')?'Revisão em curso':'Apoio de manutenção'},
  gestorRH:{point:[-16.8+offset,11.4],sector:'rh',task:'Atendimento no RH'},
  supervisor:{point:[-4.5+offset,11.3],sector:'financas',task:'Administração e supervisão'},
  vendedor:{point:[10+offset,11.4],sector:'vendas',task:'Mesa comercial'},
@@ -132,8 +136,8 @@ export function employeePlace(state:GameState,index:number):{point:Point; workin
 }
 export function sectorSummary(s:GameState,id:ViewId) {
  switch(id){
- case 'estoque':{const {warehouse:w,production:p}=storageAreas(s);return `Insumos ${Math.round(w.load*100)}% · Acabados ${Math.round(p.load*100)}%`}
- case 'producao':return `${s.equipment.filter(e=>isRunningNow(s,e)&&!equipmentReport(s,e).blocker).length} / ${s.equipment.length} ligadas`;
+ case 'estoque':{const {warehouse:w,positions:p}=storageAreas(s);return `Insumos · ${amount(Math.max(0,w.free))} pts livres · Pallets ${p.occupied}/${p.slots}${p.floor?' · '+p.floor+' no piso':''}`}
+  case 'producao':return `${s.equipment.filter(e=>isRunningNow(s,e)&&!equipmentReport(s,e).blocker).length} / ${s.equipment.length} ligadas`;
  case 'rh':return `${s.employees.length} ${s.employees.length===1?'pessoa':'pessoas'}`;
  case 'logistica':return `${s.shipments.filter(s=>s.status==='em_transito').length} cargas em trânsito`;
  case 'vendas':return `${pieces(finishedTotal(s))} un. prontas`;
@@ -144,7 +148,7 @@ export function sectorSummary(s:GameState,id:ViewId) {
 }
 export function productionStatus(s:GameState,frame:Frame):string {
  if(s.paused)return 'Relógio pausado';
- if(!s.equipment.some(e=>isRunningNow(s,e)))return isDayShift(s.hour)?'Linha parada':'Fora do turno';
+ if(!s.equipment.some(e=>isRunningNow(s,e)))return staffedShift(s)?'Linha parada':'Fora do turno';
  if(s.equipment.every(e=>equipmentReport(s,e).blocker))return 'Sem operador disponível';
  if(s.blockedInputs?.length&&!s.workingEquipment?.length)return 'Sem material · '+s.blockedInputs[0];
  if(frame.produced<=1e-6)return 'Ligada · sem saída nesta hora';

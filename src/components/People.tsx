@@ -1,3 +1,4 @@
+import {shortDate} from '../game/calendar'
 import { useGame } from '../game/context';
 import type { Employee, Candidate } from '../game/types';
 import { assessment, profile, stars, effective, seed } from '../game/attributes';
@@ -95,7 +96,7 @@ export function EmployeeDetails({ e }: { e: Employee }) {
             })}
             {l?.memory.slice(0, 3).map((item, i) => (
               <p className="text-slate-300" key={i}>
-                Dia {1 + Math.floor(item.hour / 24)} · {item.text}
+                {shortDate(1 + Math.floor(item.hour / 24))} · {item.text}
               </p>
             ))}
           </>

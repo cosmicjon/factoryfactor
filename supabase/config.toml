@@ -1,2 +1,1 @@
-[functions.refresh_npc_quotes]
-verify_jwt = false
+# Sem funções de mercado ou tarefas agendadas.
