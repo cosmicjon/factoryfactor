@@ -15,3 +15,7 @@
 .ff-license h4,.ff-breakdown span{justify-content:space-between;font-weight:600}
 .ff-license h4 b,.ff-breakdown b{color:#86ecd0}
 .ff-license progress{width:100%;accent-color:#78debc}
+.ff-license .ff-login{border-color:#70dac2}
+.ff-login input,.ff-login button{padding:10px 12px;border-radius:8px;margin:4px 5px 4px 0;background:#102c3b;color:white;border:1px solid #608999;font-size:14px}
+.ff-login input{display:block;width:100%}
+.ff-login button{background:#226255;cursor:pointer}

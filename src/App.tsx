@@ -1,3 +1,6 @@
+import {configured} from './lib/supabase'
+import {SupabaseAccountStore} from './game/SupabaseAccountStore'
+const activeStore=configured?new SupabaseAccountStore():undefined
 import {initCareer} from './game/achievements'
 import {prepareAlertAudio} from './visual/alert-audio';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -139,7 +142,7 @@ export default function App() {
     setScreen('playing');
   };
 
-  return <AccountProvider>
+  return <AccountProvider store={activeStore}>
     {session && <GameProvider key={session.id} initialState={session.initialState} suspended={screen !== 'playing'}>
       <Session active={screen === 'playing'} settings={settings} onSettings={configure} onMenu={(current, result, request) => {
         setSnapshot(current);

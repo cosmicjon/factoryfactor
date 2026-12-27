@@ -1,3 +1,4 @@
+import {provider,offers} from './licensing'
 import { supabase } from '../lib/supabase';
 import type { Account, AccountStore } from './accountStore';
 
@@ -10,17 +11,15 @@ export class SupabaseAccountStore implements AccountStore {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return ANONYMOUS;
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('display_name, plan')
-      .eq('id', session.user.id)
-      .single();
-
+    const {data}=await supabase.rpc('ff_license_v51')
+    const tier=offers.find(o=>o.tier===data)?.tier??'Grátis'
+    if((await supabase.auth.getSession()).data.session?.user.id!==session.user.id)return ANONYMOUS
+    provider.read=()=>tier
     return {
       userId: session.user.id,
       email: session.user.email ?? null,
-      displayName: profile?.display_name ?? null,
-      plan: (profile?.plan as Account['plan']) ?? 'gratuito',
+      displayName: null,
+      plan: 'gratuito',
     };
   }
 
@@ -52,8 +51,8 @@ export class SupabaseAccountStore implements AccountStore {
       handler(await this.current());
     };
 
-    emit();
-    const { data: sub } = supabase.auth.onAuthStateChange(() => emit());
+    void emit().catch(()=>{if(active)handler(ANONYMOUS)});
+    const { data: sub } = supabase.auth.onAuthStateChange(()=>{provider.read=()=>'Grátis'; setTimeout(()=>{void emit().catch(()=>{if(active)handler(ANONYMOUS)})},0)});
     return () => {
       active = false;
       sub.subscription.unsubscribe();

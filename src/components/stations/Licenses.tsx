@@ -1,3 +1,4 @@
+import {BoltAccount} from '../../integrations/BoltAccount'
 import {useGame} from '../../game/context'
 import {offers,inspections,currentTier,stage,losses} from '../../game/licensing'
 import {performance as ceoScore,challenge} from '../../game/ceo'
@@ -21,7 +22,8 @@ export function CEO(){
    <span>Reputação <b>{Math.round(score.reputation*2)}</b></span>
   </div></>:<p>Comece uma nova partida padrão para acompanhar a pontuação pelas regras atuais.</p>}
   <p>1 ponto por R$ 100 de resultado, 1 por 10 saídas, 25 por contrato concluído e 2 por ponto de reputação. Prejuízos reduzem a pontuação.</p>
-  <small>Classificação online indisponível. Exigirá Silver ou Gold, conta autenticada e partida validada pelo servidor. Partidas locais ficam fora do ranking.</small>
+  <small>A classificação oficial exige Silver ou Gold, conta autenticada e partida validada pelo servidor. Partidas locais ficam fora do ranking.</small>
+  <BoltAccount ranking/>
  </section>
 }
 export function Licenses(){
@@ -29,18 +31,20 @@ export function Licenses(){
  const step=stage(state),today=dayOf(state.hour)
  return <section className="ff-license">
   <small>Plano atual · {currentTier()}</small>
+  <BoltAccount/>
+  {currentTier()!=='Grátis'?<h3>Licença ativa · Operação regular</h3>:<>
   <h3>{step?.title??'Funcionamento em período livre'}</h3>
   <p>{step?.detail??'A operação segue normalmente. O primeiro aviso chega em '+shortDate(30)+'.'}</p>
   <ol>{inspections.map(s=><li key={s.day} aria-current={s.day===step?.day?'step':undefined}>
    <time>{shortDate(s.day)}</time><span>{s.day===60?'Fiscalização interna e multa de R$ 500':s.title}</span>
-  </li>)}</ol>
+  </li>)}</ol></>}
   <h3>Licenças e certificados</h3>
-  <p>Compra única em reais. Pagamentos via Stripe indisponíveis nesta versão. Somente o plano grátis está ativo.</p>
+  <p>Compra única em reais. {import.meta.env.VITE_FF_CHECKOUT==='enabled'?'Pagamento via Stripe.':'Vendas ainda indisponíveis.'}</p>
   {offers.map(o=><article key={o.tier}>
    <h4>{o.tier}<b>{(o.cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</b></h4>
    <p>{o.benefits}</p>
   </article>)}
-  {today>=90&&<p>O histórico permanece disponível. Para voltar a produzir nesta versão, inicie uma nova partida pelo menu.</p>}
+  {today>=90&&currentTier()==='Grátis'&&<p>O histórico permanece disponível. Para voltar a produzir nesta versão, inicie uma nova partida pelo menu.</p>}
  </section>
 }
 export function Waste(){
