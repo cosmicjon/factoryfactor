@@ -18,14 +18,14 @@ s.kanban={...defaults(),bins:[{'aco-1020':51}]}
 s.finishedGoods={'sup-100':74,'gab-200':40}
 s.finishedLots=[]
 s.contracts=[]
-close(plantStorage(s,home),1140)
+close(plantStorage(s,home),1515)
 s.employees=[worker('almoxarife')]
 assert.ok(orderStock(s,'aco-1020',637))
 const a=storageAreas(s)
-close(a.capacity,1297.5)
+close(a.capacity,1728.75)
 close(a.capacity,plantStorage(s,home))
 close(a.warehouse.capacity,862.5)
-close(a.production.used,345) // 12 of 12 occupied
+close(a.production.used,345) // 12 of 27 occupied
 close(a.warehouse.reserved,637)
 close(a.warehouse.free,136.5)
 close(a.kanban.used,51)
@@ -37,10 +37,10 @@ assert.match(inspect(s,emptyFrame(8),'kanban-0').detail,/51 kg/)
 s.finishedGoods={'gab-200':114}
 const r=rackUsage(s)
 assert.equal(r.free,0)
-assert.equal(r.floorUnits,66)
-assert.equal(r.floorPallets,17)
+assert.equal(r.floorUnits,6)
+assert.equal(r.floorPallets,2)
 assert.equal(r.units,114)
-assert.equal(expeditionPallets(s).filter(p=>p.rackId).length,12)
+assert.equal(expeditionPallets(s).filter(p=>p.rackId).length,27)
 s.stock[0].qty=0
 assert.deepEqual(physicalKanban(s),[{}])
 close(storageAreas(s).kanban.used,0)

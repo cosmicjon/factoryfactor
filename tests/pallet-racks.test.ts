@@ -14,7 +14,7 @@ let state=createInitialState();state.cash=5_000_000;state.persistenceEnabled=tru
 const slots=machineSlots(state),initialCapacity=storageCapacity(state);
 assert.equal(palletRackCount(state),2);
 const fullQuote=storageExpansionQuote(state,2);
-assert.equal(fullQuote.cost,Math.round(6000+initialCapacity*4));
+assert.equal(fullQuote.cost,2*4800);
 let next=reducer(state,{type:'EXPAND_STORAGE'});
 assert.equal(next.cash,state.cash-fullQuote.cost);
 assert.equal(next.storageExpansion,0);assert.equal(palletRackCount(next),4);

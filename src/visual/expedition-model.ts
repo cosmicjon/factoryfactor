@@ -1,5 +1,5 @@
 import {shortDate} from '../game/calendar'
-import {palletDemand} from '../game/warehouse'
+import {storageAreas,palletDemand} from '../game/warehouse'
 import {inventory,home,point} from '../game/modular'
 import {staged} from '../game/movement';
 import { floorPlan, RACK_STREET_X } from './plant-layout';
@@ -41,7 +41,7 @@ export function expeditionBays(state:GameState):PalletBay[]{
     for(const zz of [front,front-2.4])if(zz>=plan.north+2.45){
       for(const xx of RACK_STREET_X){
         if(fixtures.some(([x,z])=>Math.abs(x-xx)<3.7&&Math.abs(z-zz)<3.7))continue;
-        if(!plan.palletRacks.some(r=>Math.abs(r.point[0]-xx)<1.9&&Math.abs(r.point[1]-zz)<3.4))
+        if(zz>plan.north+5.8&&!plan.palletRacks.some(r=>Math.abs(r.point[0]-xx)<1.9&&Math.abs(r.point[1]-zz)<3.4))
           bays.push({point:[xx,zz],levels:1});
       }
     }
@@ -85,6 +85,12 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
   const available=bays.filter(b=>b.rackId).sort((a,b)=>rank.get(a.point.join(','))!-rank.get(b.point.join(','))!)
   const address=(b:PalletBay,level:number)=>({point:b.point,level,rackId:b.rackId})
   const unused:ReturnType<typeof address>[]=[]
+  // Fill mixed columns from the opposite end to material receipts.
+  const {materialCount}=storageAreas(state).positions
+  const mixed=floorPlan(state).mixedRacks.map((r,column)=>
+    Array.from({length:RACK_LEVELS},(_,level)=>address({point:r.point,levels:RACK_LEVELS,rackId:r.id},level))
+      .filter(a=>column*RACK_LEVELS+a.level>=materialCount)
+  ).reverse().flat()
   const plans=groups.map(group=>{
     const stored=group.zone!=='aguardo'&&!(group.lots[0].contractId&&staged(state,group.lots[0].contractId))
     const addresses:ReturnType<typeof address>[]=[]
@@ -95,6 +101,7 @@ export function expeditionPallets(state:GameState,pending:readonly PendingSale[]
         dest.push(address(b,level))
       }
       while(addresses.length<group.need&&unused.length)addresses.push(unused.shift()!)
+      while(addresses.length<group.need&&mixed.length)addresses.push(mixed.shift()!)
     }
     return {group,addresses}
   })
@@ -142,8 +149,8 @@ export const lotName=(lot:Pick<FinishedLot,'id'|'source'|'orderId'|'createdHour'
 export function rackUsage(state:GameState, positions=expeditionPallets(state)){
   const stored=positions.filter(p=>p.lot.zone!=='aguardo' &&
     !(p.lot.contractId && staged(state,p.lot.contractId)));
-  const slots=floorPlan(state).palletRacks.reduce((n,r)=>n+r.bays.length*RACK_LEVELS,0);
-  const occupied=stored.filter(p=>p.rackId).length;
+  const {slots,materialCount}=storageAreas(state).positions;
+  const occupied=materialCount+stored.filter(p=>p.rackId).length;
   const floor=stored.filter(p=>!p.rackId);
   return {slots,occupied,free:slots-occupied,
     units:stored.reduce((n,p)=>n+p.qty,0),
@@ -153,11 +160,11 @@ export function rackUsage(state:GameState, positions=expeditionPallets(state)){
 }
 
 export function rackByPlant(s:GameState,positions=expeditionPallets(s)){
-  const racks=floorPlan(s).palletRacks
+  const plan=floorPlan(s),racks=[...plan.palletRacks,...plan.mixedRacks]
   return s.properties.map(unit=>{
     const local=racks.filter(r=>(r.lot??home)===unit.propertyId)
     const stored=positions.filter(p=>local.some(r=>r.id===p.rackId))
     const slots=local.reduce((n,r)=>n+r.bays.length*RACK_LEVELS,0)
-    return {unit,slots,occupied:stored.length,units:stored.reduce((n,p)=>n+p.qty,0)}
+    return {unit,slots,occupied:stored.length+(unit.propertyId===home?storageAreas(s).positions.materialCount:0),units:stored.reduce((n,p)=>n+p.qty,0)}
   })
 }

@@ -137,7 +137,7 @@ export function FactoryGame({workspace,restart,frame,settings,onSettings,onMenu,
  const area=areas.find(p=>p.id===focusedUnit);
  useEffect(()=>{if(focusedUnit&&!state.properties.some(p=>p.id===focusedUnit)){setFocusedUnit('');setCommand(c=>({id:c.id+1,type:'home'}));}},[focusedUnit,state.properties]);
  const selected=NAV.find(n=>n.id===view)!;
- const {positions,warehouse}=storageAreas(state);
+ const {positions,materialFree}=storageAreas(state);
  const localRack=unit?rackByPlant(state).find(p=>p.unit.id===unit.id):undefined;
  const status=productionStatus(state,frame);
  const pendingTotal=frame.pendingSales.reduce((sum,lot)=>sum+Math.floor(lot.qty+1e-8),0);
@@ -198,7 +198,7 @@ export function FactoryGame({workspace,restart,frame,settings,onSettings,onMenu,
      <span className="plant-facts">{unitModel&&unit?<>{regionModel(unitModel.region).name} · {TENURE_LABEL[unit.tenure]}<small>{state.equipment.filter((_,i)=>{
        const j=state.slotOrder?.[i]??i,bays=state.modules?.filter(c=>c.k==='bay'&&c.lot!==home)||[]
        return area?j>=area.firstEquipment&&j<area.firstEquipment+area.slots:bays[j-machineSlots(state)+bays.length]?.lot===unit.propertyId
-     }).length}/{area?.slots??inventory(state).filter(c=>c.lot===unit.propertyId&&c.k==='bay').length} vagas de máquina · {localRack?.slots?localRack.occupied+'/'+localRack.slots+' posições de pallets ocupadas':'Sem porta-paletes'}</small></>:<>{state.equipment.length}/{machineSlots(state)} vagas de máquina<small>Insumos · {amount(Math.max(0,warehouse.free))} pts livres · {positions.free} vagas para pallets</small></>}</span>
+     }).length}/{area?.slots??inventory(state).filter(c=>c.lot===unit.propertyId&&c.k==='bay').length} vagas de máquina · {localRack?.slots?localRack.occupied+'/'+localRack.slots+' posições de pallets ocupadas':'Sem porta-paletes'}</small></>:<>{state.equipment.length}/{machineSlots(state)} vagas de máquina<small>Insumos · {amount(Math.max(0,materialFree))} pts livres · {positions.free} vagas para pallets</small></>}</span>
      <button onClick={()=>setPanel('crew')}><Users size={16}/>Equipe ({state.employees.length})</button>
      <button onClick={()=>select('imoveis')}><Building2 size={16}/>Construção modular</button>
     </div>

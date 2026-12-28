@@ -11,7 +11,7 @@ s.employees=[worker('almoxarife')]
 s.properties.push({...s.properties[0],id:'other',propertyId:'lote-0'})
 s.modules=[...starter,...[0,1,2,3,8,9].map(i=>({i,lot:'lote-0',k:'rack' as const,r:0}))]
 receiveFinished(s,'sup-100',88,85);s.hour++
-receiveFinished(s,'gab-200',192,85)
+receiveFinished(s,'gab-200',252,85)
 const check=()=>{
  const a=storageAreas(s),p=expeditionPallets(s),r=rackUsage(s,p),byPlant=rackByPlant(s,p)
  assert.equal(r.occupied,a.positions.occupied)
@@ -23,8 +23,8 @@ const check=()=>{
  assert.equal(new Set(p.map(x=>x.point.join()+':'+x.level)).size,p.length)
  return r
 }
-assert.deepEqual(check(),{slots:48,occupied:48,free:0,units:280,pallets:51,floorUnits:12,floorPallets:3})
-assert.equal(billableStorage(s),224)
+assert.deepEqual(check(),{slots:63,occupied:63,free:0,units:340,pallets:66,floorUnits:12,floorPallets:3})
+assert.equal(billableStorage(s),272)
 assert.equal(storageAreas(s).production.free,0)
 assert.equal(outputRoom(s,'gab-200',10),0)
 const prior=structuredClone(s)
@@ -46,7 +46,7 @@ for(let i=1;i<=88;i++){
  s.contracts[0].unitsPerDelivery=i
  check()
 }
-console.log('PASS 2 plants, 280 pieces, 51 pallets, floor, extra rack, partial lots and destination splits')
+console.log('PASS 2 plants, 340 pieces, 66 pallets, floor, extra rack, partial lots and destination splits')
 import {beginMoves,manifest} from '../src/game/movement'
 beginMoves(s)
 s.movement!.staged.a=manifest(s,'a')

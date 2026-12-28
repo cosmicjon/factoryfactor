@@ -6,6 +6,8 @@ export const RACK_CAPACITY = 150;
 export const RACK_STREETS = 4;
 export const RACK_LEVELS = 3;
 export const RACK_BAYS = 2;
+export const MIXED_COLUMNS = 5;
+export const MIXED_SLOTS = MIXED_COLUMNS * RACK_LEVELS;
 export type RackExpansion = 1 | 2;
 
 /** Existing units include two racks. Previously purchased +300 expansions

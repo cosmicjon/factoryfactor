@@ -152,7 +152,7 @@ function useMemoUsage(s:import('../../game/types').GameState,lot:string){
  const installed=inventory(s).filter(c=>c.lot===lot)
  const here=(k:string,p:number[])=>installed.some(c=>c.k===k&&point(c).join()===p.join())
  const rack=rackByPlant(s).find(r=>r.unit.propertyId===lot)
- if(rack?.slots)parts.push('Acabados '+rack.occupied+'/'+rack.slots+' posições ocupadas · '+rack.units+' peças')
+ if(rack?.slots)parts.push('Porta-paletes '+rack.occupied+'/'+rack.slots+' posições ocupadas · '+rack.units+' peças')
  if(installed.some(c=>c.k==='bay'))parts.push('Máquinas '+s.equipment.filter((e,i)=>here('bay',equipmentPoint(s,i))).length+' / '+installed.filter(c=>c.k==='bay').length)
  return parts
  },[s,lot])

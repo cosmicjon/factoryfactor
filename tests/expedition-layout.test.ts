@@ -30,7 +30,7 @@ function check(s:GameState,pending:PendingSale[]=[]){
     assert.ok(!occupied.has(address),'No pallets occupy the same shelf address');occupied.add(address);
     assert.ok(Number.isInteger(p.level)&&p.level>=0&&p.level<3);
     if(p.rackId){
-      const rack=plan.palletRacks.find(r=>r.id===p.rackId)
+      const rack=[...plan.palletRacks,...plan.mixedRacks].find(r=>r.id===p.rackId)
       assert.ok(rack?.bays.some(([a,b])=>x===a&&z===b),'Stored product must occupy an installed bay')
       for(let i=0;i<s.equipment.length;i++){
         const [mx,mz]=machinePoint(i,s)

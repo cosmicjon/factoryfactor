@@ -14,15 +14,15 @@ s.stock = [{ ...s.stock[0], qty: 600 }];
 const cell: Cell = { lot: home, i: 0, k: 'warehouse', r: 0 };
 const build = (state: typeof s, cells: Cell[]) => reducer(state, { type: 'BUILD_PLAN', cells });
 assert.equal(storageAreas(s).warehouse.free, 0);
-assert(!fits(s, 'aco-1020', 1));
-assert(fits(s, 'bem:sup-100', 480));
-assert(!fits(s, 'bem:sup-100', 481));
+assert(!fits(s, 'aco-1020', 376));
+assert(fits(s, 'bem:sup-100', 1080));
+assert(!fits(s, 'bem:sup-100', 1081));
 const expanded = build(s, [...starter, cell]);
 assert.equal(s.cash - expanded.cash, 3200);
 assert.equal(storageAreas(expanded).warehouse.free, 150);
-assert.equal(storageAreas(expanded).production.free, 300);
+assert.equal(storageAreas(expanded).production.free, 675);
 assert(orderStock(expanded, 'aco-1020', 150));
-assert(!orderStock(expanded, 'aco-1020', 1));
+assert(!orderStock(expanded, 'aco-1020', 376));
 assert.equal(storageAreas(expanded).warehouse.reserved, 150);
 assert.equal(storageAreas(build(expanded, starter)).warehouse.capacity, 750);
 assert(fits(expanded, 'aco-1020', 150, false));
@@ -37,15 +37,15 @@ assert.deepEqual(
 assert.equal(storageAreas(build(expanded, starter)).warehouse.capacity, 750);
 const prod = build(s, [...starter, { ...cell, k: 'rack' }]);
 assert.equal(storageAreas(prod).warehouse.free, 0);
-assert.equal(storageAreas(prod).production.free, 450);
-prod.finishedGoods['sup-100'] = 720;
+assert.equal(storageAreas(prod).production.free, 825);
+prod.finishedGoods['sup-100'] = 1320;
 prod.stock[0].qty = 590;
 assert(fits(prod, 'aco-1020', 10));
 assert(!fits(prod, 'bem:sup-100', 1));
 const pick = build(s, [...starter, { ...cell, k: 'shelf' }, { ...cell, i: 1, k: 'locker' }]);
-assert(!fits(pick, 'aco-1020', 1));
+assert(!fits(pick, 'aco-1020', 376));
 assert(fits(pick, 'eixo', 150));
-assert(!fits(pick, 'eixo', 151));
+assert(!fits(pick, 'eixo', 1088));
 pick.kanban = { ...defaults(), bins: [{ 'aco-1020': 90 }] };
 pick.stock.push({ ...s.stock[0], itemId: 'eixo', qty: 150 });
 assert.equal(storageAreas(pick).warehouse.free, 90);
@@ -56,7 +56,7 @@ assert.equal(
   570,
 );
 pick.stock[0].qty += 90;
-assert.equal(inventory(build(pick, starter)).length, 7);
+assert.equal(inventory(build(pick, starter)).length, 5);
 const legacy = structuredClone(s);
 legacy.stock[0].qty = 840;
 legacy.storageExpansion = 300;
@@ -68,8 +68,8 @@ Object.assign(globalThis, {
 assert(saveGame(legacy));
 const restored = loadGame()!;
 assert.equal(restored.stock[0].qty, 840);
-assert.equal(storageAreas(restored).production.free, 690);
-assert(!fits(restored, 'aco-1020', 1));
+assert.equal(storageAreas(restored).production.free, 948.75);
+assert(!fits(restored, 'aco-1020', 282));
 assert(fits(restored, 'bem:sup-100', 1));
 assert.equal(
   materialSlots(restored).reduce((v, b) => v + b.used, 0),

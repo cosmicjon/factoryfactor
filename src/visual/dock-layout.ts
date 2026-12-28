@@ -10,10 +10,14 @@ export function finishedPoint(style: 'contrato'|'balcao', index: number): DockPo
   const base=FINISHED_ZONES[style];
   return [base[0]+(index%2)*1.9,index<8?base[1]+Math.floor(index/2)*2.4:-14-Math.floor((index-8)/2)*2.4];
 }
+// Only the transverse MX row uses 3.5 m spacing north of the modular floor.
+const mixedRow=([x,z]:DockPoint)=>z<-12&&Math.abs(x)<=7&&x%3.5===0;
 /** Paths through the named dock, including a real turning point at its threshold. */
 export function dockExitPath(number: 2|3, from: DockPoint,crossAisleZ=1): DockPoint[] {
   const d=DOCKS[number];
-  const aisle:DockPoint[] = Math.abs(from[0])<=7 && from[1]>-12
+  const aisle:DockPoint[] = mixedRow(from)
+    ? [[from[0],from[1]+1.95],[10,from[1]+1.95],[10,7],[24,7]]
+    : Math.abs(from[0])<=7 && from[1]>-12
     ? [[from[0]+2.1,from[1]],[from[0]+2.1,7],[24,7]]
     : from[0]<11
     ? [[from[0]+2.1,from[1]],[from[0]+2.1,crossAisleZ],[10,crossAisleZ],[10,7],[24,7]]
@@ -22,6 +26,7 @@ export function dockExitPath(number: 2|3, from: DockPoint,crossAisleZ=1): DockPo
 }
 /** Approach a pallet through the gap in front of its row and the side aisles. */
 export function palletApproach(to:DockPoint,crossAisleZ=1):DockPoint[]{
+  if(mixedRow(to))return [[10,7],[10,to[1]+1.95],[to[0],to[1]+1.95],to];
   if(Math.abs(to[0])<=7&&to[1]>-12)return [[to[0]+2.1,7],[to[0]+2.1,to[1]],to];
   if(to[0]<11)return [[10,7],[10,crossAisleZ],[to[0]+2.1,crossAisleZ],[to[0]+2.1,to[1]],to];
   return [[24,7],[24,to[1]+1.2],[to[0],to[1]+1.2],to];

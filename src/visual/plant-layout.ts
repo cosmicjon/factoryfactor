@@ -3,7 +3,7 @@ import {plot,extras,point,home,inside} from "../game/modular";
 import type { PendingSale } from './model';
 import type { GameState, ViewId } from '../game/types';
 import { machineSlots, propertyModel } from '../game/properties';
-import { legacyRacks, RACK_STREETS } from '../game/storage-expansion';
+import { MIXED_COLUMNS, legacyRacks, RACK_STREETS } from '../game/storage-expansion';
 
 export type LayoutPoint = [number, number];
 export const RACK_STREET_X = [-7.2,-2.4,2.4,7.2];
@@ -70,6 +70,7 @@ export interface FloorPlan {
   researchZ: number;
   researchX: number;
   productionNorth: number;
+  mixedRacks: PalletRack[];
   palletRacks: PalletRack[];
   logisticsAreas: {center:LayoutPoint;size:LayoutPoint}[];
   areas: PlantArea[];
@@ -103,7 +104,11 @@ export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): 
   // the number of lots. Unused central space becomes expedition floor space.
   const core=state.properties.reduce((v,p)=>v+propertyModel(p.propertyId).capacity,0)+(state.storageExpansion??0)
   const capacityNorth = -19 - Math.max(0, Math.ceil((core - 900) / 600)) * 2.5;
-  const north = Math.min(capacityNorth, warehouseNorth - 1.5, researchNorth - 1.5, productionNorth - 4.5,racksNorth);
+  const north = Math.min(capacityNorth, warehouseNorth - 1.5, researchNorth - 1.5, productionNorth - 6,racksNorth-4.2);
+  const mixedRacks:PalletRack[]=Array.from({length:MIXED_COLUMNS},(_,i)=>{
+    const point:LayoutPoint=[(i-(MIXED_COLUMNS-1)/2)*3.5,north+2.45];
+    return {id:'MX-'+(i+1),street:0,lot:home,point,bays:[point]};
+  });
   for(const c of extras(state,'rack')){
     const [x,z]=point(c)
     palletRacks.push({lot:c.lot,id:'rack-'+(palletRacks.length+1),street:c.i%4+1,point:[x,z],bays:[[x,z+1.2],[x,z-1.2]]})
@@ -116,12 +121,12 @@ export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): 
     {center:[0,(productionNorth-1+north+1.5)/2] as LayoutPoint,size:[19,productionNorth-1-north-1.5] as LayoutPoint},
   ];
   return {
-    north, south, centerZ: (north + south) / 2, depth: south - north, rackCount, researchZ, researchX, productionNorth, palletRacks, logisticsAreas, areas,
+    north, south, centerZ: (north + south) / 2, depth: south - north, rackCount, researchZ, researchX, productionNorth, mixedRacks, palletRacks, logisticsAreas, areas,
     sectors: [
       area('estoque', 'Estoque compartilhado', '#e8aa42', -17, 6.5, Math.min(-10.5, warehouseNorth), 12),
       area('producao', 'Produção', '#00a79d', 0, 6.5, productionNorth, 19),
       area('logistica', 'Logística', '#5e97e9', 17, 6.5, north+1.5, 12),
-      area('logistica', 'Expedição', '#5e97e9', 0, productionNorth-1, north+1.5, 19),
+      area('logistica', 'Estoque misto', '#5e97e9', 0, productionNorth-1, north+1.5, 19),
       area('rh', 'Equipe', '#b791ed', -17, 16, 8, 12),
       area('financas', 'Finanças', '#69b49e', -3, 16, 8, 12),
       area('vendas', 'Vendas', '#ee9064', 11, 16, 8, 12),

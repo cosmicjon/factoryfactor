@@ -96,7 +96,9 @@ export function observeHour(before:GameState, after:GameState):Frame {
         f.flows.push({id:`${after.hour}:r:${s.id}`,kind:'recebimento',taskKey:s.id,label:after.products.find(p=>p.id===id)?.name??id,itemId:id,qty:s.qty,unit:'un.',from:DOCKS[1].point,to:[17,3],color:'#00a79d',dock:1,lotId:'MP-'+s.id,waypoints:[DOCKS[1].point,DOCKS[1].staging,[17,3]]});
         continue;
       }
-      routes.receive(s.itemId,s.qty).forEach(({to,qty},i)=>f.flows.push({id:`${after.hour}:r:${s.id}`+(i?':'+i:''),kind:'recebimento',taskKey:s.id,label:itemModel(s.itemId).name,itemId:s.itemId,qty,unit:itemModel(s.itemId).unit,from:DOCKS[1].point,to,color:'#e8aa42',cargo:'insumo',dock:1,waypoints:[DOCKS[1].point,DOCKS[1].staging,to]}));
+      routes.receive(s.itemId,s.qty).forEach(({to,qty,toLevel},i)=>f.flows.push({id:`${after.hour}:r:${s.id}`+(i?':'+i:''),kind:'recebimento',taskKey:s.id,label:itemModel(s.itemId).name,itemId:s.itemId,qty,unit:itemModel(s.itemId).unit,from:DOCKS[1].point,to,toLevel,color:'#e8aa42',cargo:'insumo',dock:1,
+        waypoints:toLevel===undefined?[DOCKS[1].point,DOCKS[1].staging,to]:
+          [DOCKS[1].point,DOCKS[1].staging,[-10,7],[-10,to[1]+1.95],[to[0],to[1]+1.95],to]}));
     }
   }
   for(const s of outbound){
@@ -136,7 +138,7 @@ export function employeePlace(state:GameState,index:number):{point:Point; workin
 }
 export function sectorSummary(s:GameState,id:ViewId) {
  switch(id){
- case 'estoque':{const {warehouse:w,positions:p}=storageAreas(s);return `Insumos · ${amount(Math.max(0,w.free))} pts livres · Pallets ${p.occupied}/${p.slots}${p.floor?' · '+p.floor+' no piso':''}`}
+ case 'estoque':{const {materialFree,positions:p}=storageAreas(s);return `Insumos · ${amount(Math.max(0,materialFree))} pts livres · Pallets ${p.occupied}/${p.slots}${p.floor?' · '+p.floor+' no piso':''}`}
   case 'producao':return `${s.equipment.filter(e=>isRunningNow(s,e)&&!equipmentReport(s,e).blocker).length} / ${s.equipment.length} ligadas`;
  case 'rh':return `${s.employees.length} ${s.employees.length===1?'pessoa':'pessoas'}`;
  case 'logistica':return `${s.shipments.filter(s=>s.status==='em_transito').length} cargas em trânsito`;

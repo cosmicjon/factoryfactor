@@ -2,7 +2,7 @@ import type { GameState } from './types';
 import { inventory, capacityOf, home, plot, type Cell } from './modular';
 import { itemModel } from './content';
 import { propertyModel } from './properties';
-import {palletRackCount,RACK_LEVELS,RACK_BAYS,RACK_CAPACITY} from './storage-expansion'
+import {MIXED_SLOTS,palletRackCount,RACK_LEVELS,RACK_BAYS,RACK_CAPACITY} from './storage-expansion'
 import { finishedLots, allocateFinishedLots, productPackaging, receiveFinished } from './finished-goods';
 import { staged } from './movement';
 
@@ -53,11 +53,11 @@ function finishedLoad(s:GameState){
 }
 // Project the actual order/day and destination splits before assigning staff or consuming inputs.
 export function outputRoom(s:GameState,id:string,limit:number){
-  const {slots,reserved,pallets}=storageAreas(s).positions
+  const {slots,reserved,pallets,materialCount}=storageAreas(s).positions
   const fitsBatch=(qty:number)=>{
     const test={...s,finishedGoods:{...s.finishedGoods},lastProducedLots:{hour:s.hour,lots:[]}}
     receiveFinished(test,id,qty,s.finishedQuality)
-    return finishedLoad(test).pallets<=Math.max(pallets,slots-reserved)
+    return finishedLoad(test).pallets<=Math.max(pallets,slots-reserved-materialCount)
   }
   let hi=Math.max(0,Math.floor(limit))
   if(!hi||fitsBatch(hi))return hi
@@ -73,7 +73,7 @@ export function storageAreas(s: GameState, extra?: string, qty = 0, includePendi
   const cells = inventory(s);
   const count = (k: Cell['k']) => cells.filter((c) => c.k === k).length;
   const cabinets = count('locker') * capacityOf('locker');
-  const slots=palletRackCount(s)*RACK_LEVELS*RACK_BAYS;
+  const slots=MIXED_SLOTS+palletRackCount(s)*RACK_LEVELS*RACK_BAYS;
   const slotWeight=RACK_CAPACITY*bonus(s)/(RACK_LEVELS*RACK_BAYS);
   let raw = 0,
     parts = 0,
@@ -111,9 +111,19 @@ export function storageAreas(s: GameState, extra?: string, qty = 0, includePendi
     }
     incoming=Math.max(0,finishedLoad(preview).pallets-pallets)
   }
-  const occupied=Math.min(slots,pallets);
-  const positions={slots,occupied,pallets,units,reserved:incoming,
-    free:Math.max(0,slots-pallets-incoming),floor:Math.max(0,pallets-slots)};
+  // Materials fill dedicated racks first. Even a partial pallet owns its whole address.
+  const dedicated=(fixedSpace(s)+count('warehouse')*150)*bonus(s);
+  const projected=raw+Math.max(0,parts-cabinets);
+  const addresses=(volume:number)=>Math.min(MIXED_SLOTS,Math.max(0,Math.ceil((volume-dedicated-1e-8)/slotWeight)));
+  const materialCount=addresses(central), allocated=addresses(projected);
+  const occupied=Math.min(slots,pallets+materialCount);
+  const reserved=incoming+allocated-materialCount;
+  const mixedProducts=Math.min(MIXED_SLOTS-materialCount,Math.max(0,pallets-(slots-MIXED_SLOTS)));
+  const mixedFree=Math.max(0,MIXED_SLOTS-allocated-Math.max(0,pallets+incoming-(slots-MIXED_SLOTS)));
+  const positions={slots,occupied,pallets,units,reserved,materialCount,
+    free:Math.max(0,slots-occupied-reserved),floor:Math.max(0,pallets+materialCount-slots)};
+  const mixed={slots:MIXED_SLOTS,products:mixedProducts,materials:materialCount,free:mixedFree,
+    reserved:MIXED_SLOTS-mixedFree-mixedProducts-materialCount,slotWeight};
   function zone(name: string, used: number, capacity: number, reserved = 0) {
     const free = capacity - used - reserved;
     return { name, used, capacity, reserved, free, load: (used + reserved) / Math.max(1, capacity) };
@@ -121,11 +131,11 @@ export function storageAreas(s: GameState, extra?: string, qty = 0, includePendi
   const warehouse = zone(
     'Almoxarifado',
     central,
-    (fixedSpace(s) + count('warehouse') * 150) * bonus(s),
+    dedicated+allocated*slotWeight,
     raw + Math.max(0, parts - cabinets) - central,
   );
-  const production = zone('Produtos acabados',occupied*slotWeight,slots*slotWeight,incoming*slotWeight);
-  production.load=(pallets+incoming)/Math.max(1,slots);
+  const production = zone('Produtos acabados',(occupied-materialCount)*slotWeight,(slots-allocated)*slotWeight,incoming*slotWeight);
+  production.load=(pallets+incoming)/Math.max(1,slots-allocated);
   const locker = zone('Armários', stored, cabinets, Math.min(parts, cabinets) - stored);
   const kanban = zone('Kanban', picking, count('shelf') * capacityOf('shelf'));
   const zones = [warehouse, production, locker, kanban];
@@ -135,7 +145,7 @@ export function storageAreas(s: GameState, extra?: string, qty = 0, includePendi
     locker,
     kanban,
     zones,
-    dispatch,positions,
+    dispatch,positions,mixed,materialFree:warehouse.free+mixedFree*slotWeight,
     reserved: zones.reduce((n,z)=>n+z.reserved,0),
     free: zones.reduce((n,z)=>n+Math.max(0,z.free),0),
     capacity: zones.reduce((v, z) => v + z.capacity, 0),
@@ -145,17 +155,22 @@ export function storageAreas(s: GameState, extra?: string, qty = 0, includePendi
 export function storageProblem(s: GameState, next: GameState) {
   const prev = storageAreas(s);
   const after=storageAreas(next);
-  const shortage=(a:typeof after)=>Math.max(0,a.positions.pallets+a.positions.reserved-a.positions.slots);
+  const shortage=(a:typeof after)=>Math.max(0,a.positions.pallets+a.positions.materialCount+a.positions.reserved-a.positions.slots);
   if(shortage(after)>shortage(prev))return 'Produtos acabados';
   return after.zones.find((z, i) => z.free < Math.min(0, prev.zones[i].free) - 1e-8)?.name;
 }
 export function fits(s: GameState, id: string, qty: number, pending = true) {
+  const before=storageAreas(s,undefined,0,pending);
+  const next=storageAreas(s,id,qty,pending);
+  const deficit=({positions:p}:typeof next)=>Math.max(0,p.pallets+p.materialCount+p.reserved-p.slots);
+  if(deficit(next)>deficit(before))return false;
   const key = id.startsWith('bem:') ? 'production' : 'warehouse';
-  const after = storageAreas(s, id, qty, pending)[key];
-  return after.free >= -1e-8 || after.free >= storageAreas(s, undefined, 0, pending)[key].free - 1e-8;
+  const after = next[key];
+  return after.free >= -1e-8 || after.free >= before[key].free - 1e-8;
 }
 type Slot = {
   tools: GameState['tools'];
+  mixedIndex?: number;
   cell?: Cell;
   capacity: number;
   used: number;
@@ -195,6 +210,10 @@ export function materialSlots(s: GameState) {
         racks.reduce((v, b) => v + b.capacity, 0),
       ),
   );
+  const weight=RACK_CAPACITY*bonus(s)/(RACK_LEVELS*RACK_BAYS);
+  const excess=raw-inLockers-racks.reduce((sum,b)=>sum+b.capacity,0);
+  const mixed=Array.from({length:Math.min(MIXED_SLOTS,Math.max(0,Math.ceil((excess-1e-8)/weight)))},
+    (_,mixedIndex)=>({...slot(weight),mixedIndex}));
   for (const [i, line] of lines.entries()) {
     let left = line.qty;
     function fill(b: Slot, overflow = false) {
@@ -211,15 +230,17 @@ export function materialSlots(s: GameState) {
     if (component(line.itemId)) for (const b of lockers) fill(b);
     if (racks[i]) fill(racks[i]);
     for (const b of racks) fill(b);
-    if (racks.length) fill(racks[racks.length - 1], true);
+    for(const b of mixed)fill(b);
+    const last=mixed[mixed.length-1]??racks[racks.length-1];
+    if(last)fill(last,true);
   }
-  return [...racks, ...lockers];
+  return [...racks, ...lockers, ...mixed];
 }
 
 // The keeper increases effective rack space, never drawer or Kanban capacity.
 export function plantStorage(s:GameState, lot:string, cells=inventory(s)) {
   const base=plot(lot)?0:propertyModel(lot).capacity-(lot===home?300:0);
-  let racks=base+(lot===home?(s.storageExpansion??0):0), other=0;
+  let racks=base+(lot===home?MIXED_SLOTS*RACK_CAPACITY/(RACK_BAYS*RACK_LEVELS)+(s.storageExpansion??0):0), other=0;
   for(const c of cells) if(c.lot===lot) {
     if(c.k==='rack'||c.k==='warehouse') racks+=capacityOf(c.k);
     else other+=capacityOf(c.k);

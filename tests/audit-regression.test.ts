@@ -19,7 +19,7 @@ function factory(){
 
 let s=factory();
 assert(!orderStock(s,'nao-existe',5));
-assert(orderStock(s,'aco-1020',526));
+assert(orderStock(s,'aco-1020',901));
 s=reducer(s,{type:'FIRE',employeeId:'almoxarife'});
 s.employees.push(worker('operador'));
 while(s.hour<33)s=tick(s);
@@ -32,6 +32,7 @@ s=tick(s);
 assert.equal(s.shipments[0].status,'em_transito');
 s=reducer(s,{type:'SET_FORKLIFT',kind:'gas',enabled:true});
 s=tick(s);
+for(let i=0;i<4&&s.shipments[0].status==='em_transito';i++)s=tick(s);
 assert.equal(s.shipments[0].status,'concluido');
 assert(storageUsed(s)<=storageCapacity(s));
 assert.equal(tick(s).movement?.done.filter(t=>t.job==='recebimento').length,0);

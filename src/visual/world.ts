@@ -446,9 +446,9 @@ export class FactoryWorld {
   state.equipment.forEach((e,i)=>inspectBox(e.id,machinePoint(i,state),3.3,2.1));
   shelves(state).forEach((c,i)=>inspectBox('kanban-'+i,point(c),3.6,1.6))
   const bins=materialBins(this.state)
-  bins.forEach((b,i)=>inspectBox('stock-'+i,b.point,3.6,1.6))
+  bins.forEach((b,i)=>b.mixedIndex===undefined&&inspectBox('stock-'+i,b.point,3.6,1.6))
   for(const b of bins){
-   if(b.cell?.k==='locker')continue
+   if(b.mixedIndex!==undefined||b.cell?.k==='locker')continue
    const [x,z]=b.point
    for(const xx of [x-1.65,x+1.65])for(const zz of [z-.68,z+.68]){box(g,xx,1.55,zz,.13,3.1,.13,'#466b7d');box(g,xx,.2,zz,.24,.4,.24,SAFETY);}
    for(const y of [.35,1.55,2.8]){box(g,x,y,z,3.32,.1,1.3,'#c6af8d');for(const zz of [z-.69,z+.69])box(g,x,y,zz,3.48,.17,.12,'#cf934c');}
@@ -458,7 +458,21 @@ export class FactoryWorld {
   // receive successive two-bay modules, with three levels and clear side access.
   for(const [street,x] of RACK_STREET_X.entries()){
    floorLabel(g,`RUA ${street+1}`,x,layout.productionNorth-.5,3,'#4e758a');
-   for(let z=north+1.5;z<layout.productionNorth-1;z+=1.2)box(g,x+2.1,.04,z,.065,.025,.5,'#e5b839');
+   for(let z=north+4.7;z<layout.productionNorth-1;z+=1.2)box(g,x+2.1,.04,z,.065,.025,.5,'#e5b839');
+  }
+  for(const rack of layout.mixedRacks){
+   const [x,z]=rack.point;
+   for(const dx of [-1.38,1.38])for(const dz of [-.83,.83]){
+    box(g,x+dx,frameHeight/2,z+dz,.13,frameHeight,.13,'#245369');
+    box(g,x+dx,.18,z+dz,.18,.36,.18,SAFETY);
+   }
+   for(let level=1;level<RACK_LEVELS;level++){
+    const y=supportY(level);
+    box(g,x,y-.04,z,2.72,.08,1.6,'#bdad92');
+    for(const dz of [-.83,.83])box(g,x,y-.085,z+dz,2.7,.17,.12,'#00897b');
+   }
+   floorLabel(g,rack.id,x,z+1.45,2.4,'#08645c');
+   inspectBox(rack.id,rack.point,2.9,1.8);
   }
   for(const rack of layout.palletRacks){
    const [x,z]=rack.point,height=frameHeight;
@@ -659,9 +673,21 @@ export class FactoryWorld {
   })
   this.arrivals=[];
   // Each bin is an explicitly aggregated lot; its count/height scales with stock.
-  materialBins(s).forEach((b,i)=>{
+  const stockBins=materialBins(s);
+  stockBins.forEach((b,i)=>{
    const [x,z]=b.point
    const lines=b.contents.map(l=>({...l,volume:itemModel(l.itemId).volume}))
+   if(b.mixedIndex!==undefined){
+    const group=new THREE.Group();g.add(group);
+    group.position.set(x,supportY(b.mixedIndex%RACK_LEVELS),z);
+    pallet(group,0,0);
+    const delivery=replay.find(({flow,partial})=>!partial&&flow.kind==='recebimento'&&
+      flow.to[0]===x&&flow.to[1]===z&&flow.toLevel===b.mixedIndex!%RACK_LEVELS);
+    if(delivery)this.arrivals.push({group,time:delivery.delay+.75*delivery.duration});
+    for(const part of shelfSlices(lines,b.capacity,1))
+     box(group,0,.23+part.bottom+part.height/2,0,1.16,part.height,1.1,part.itemId==='aco-1020'?'#819bab':'#c39b67');
+    return;
+   }
    const title=b.cell?.k==='locker'?'Armário':'M'+(i+1)
    if(labels)label(this.tags,title+' · '+amount(b.used)+' / '+amount(b.capacity)+' pts',x,3.8,z,'#263f50',b.used>b.capacity+1e-8?'#ffc7b8':'#fff3d8',7)
    if(b.cell?.k==='locker')return
@@ -692,8 +718,8 @@ export class FactoryWorld {
    }
   });
   const pallets=expeditionPallets(s,f.pendingSales);
-  if(labels)for(const rack of layout.palletRacks){
-    const used=pallets.filter(p=>p.rackId===rack.id).length,slots=rack.bays.length*RACK_LEVELS;
+  if(labels)for(const rack of [...layout.palletRacks,...layout.mixedRacks]){
+    const used=pallets.filter(p=>p.rackId===rack.id).length+stockBins.filter(b=>b.mixedIndex!==undefined&&b.point[0]===rack.point[0]&&b.point[1]===rack.point[1]).length,slots=rack.bays.length*RACK_LEVELS;
     label(this.tags,`${rack.id.replace('rack-','PP-')} · ${used}/${slots}`,rack.point[0],frameHeight+.4,rack.point[1],'#f4f8fa',used===slots?'#94501e':'#416d88',3.5).userData.rack=true;
   }
   const palletGroup=new THREE.Group();g.add(palletGroup);
@@ -852,7 +878,7 @@ export class FactoryWorld {
      const line=flow.kind==='producao'&&fabrication>0?assembly(this.cargo,flow):undefined;
      if(line||flow.kind==='reserva'||flow.kind==='venda'||flow.kind==='expedicao_balcao'||flow.kind==='entrega'){pallet(sub,0,0);figure.position.y=.22;figure.scale.setScalar(1);}
      const trips=tripCount(flow,partial);
-     const rack=flow.kind==='producao'&&layout.palletRacks.find(r=>r.bays.some(b=>b[0]===flow.to[0]&&b[1]===flow.to[1]));
+     const rack=flow.kind==='producao'&&[...layout.palletRacks,...layout.mixedRacks].find(r=>r.bays.some(b=>b[0]===flow.to[0]&&b[1]===flow.to[1]));
      const description=partial?'Descarga parcial':(rack?rack.id.replace('rack-','PP-')+' · ':'')+amount(flow.qty)+' '+flow.unit+(trips>1?' · '+trips+' viagens':'');
      const tag=label(sub,(flow.kind==='venda'?'Balcão · ':flow.kind==='reserva'?'Separação · ':'')+(flow.worker?flow.worker+' · ':'')+description,0,1.3,0,'#f6f9fa','#273f4f',3.5);
      const waitTag=isCounterExit(flow)?label(sub,'Aguardando retirada · '+flow.qty+' un.',0,1.6,0,'#fff','#9256aa'):undefined;

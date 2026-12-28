@@ -29,8 +29,9 @@ export function inspect(s:GameState,f:Frame,id:string){
   const bins=materialBins(s),picked=physicalKanban(s)
   const options=[
     ...s.equipment.map((e,i)=>({id:e.id,name:equipmentModel(e.modelId).name+' · '+(i+1),point:machinePoint(i,s)})),
-    ...bins.map((b,i)=>({id:'stock-'+i,name:(b.cell&&b.cell.lot!=='heranca-interior'?'Lote '+(Number(b.cell.lot.slice(5))+1)+' · ':'')+(b.cell?.k==='locker'?'Armário ':'Rack ')+(i+1)+' · '+b.used.toLocaleString('pt-BR',{maximumFractionDigits:2})+' / '+b.capacity.toLocaleString('pt-BR',{maximumFractionDigits:2})+' pts',point:b.point})),
+    ...bins.filter(b=>b.mixedIndex===undefined).map((b,i)=>({id:'stock-'+i,name:(b.cell&&b.cell.lot!=='heranca-interior'?'Lote '+(Number(b.cell.lot.slice(5))+1)+' · ':'')+(b.cell?.k==='locker'?'Armário ':'Rack ')+(i+1)+' · '+b.used.toLocaleString('pt-BR',{maximumFractionDigits:2})+' / '+b.capacity.toLocaleString('pt-BR',{maximumFractionDigits:2})+' pts',point:b.point})),
     ...shelves(s).map((c,i)=>({id:'kanban-'+i,name:'Kanban '+(i+1)+' · '+points(volume(picked[i]))+' / '+capacity+' pts',point:point(c)})),
+    ...plan.mixedRacks.map(r=>({id:r.id,name:'Estoque misto · '+r.id,point:r.point})),
     ...plan.palletRacks.map(r=>({id:r.id,name:'Porta-paletes '+r.id.slice(5),point:r.point})),
     ...Object.values(DOCKS).map(d=>({id:'dock-'+d.number,name:d.label,point:d.point}))
   ];
@@ -38,7 +39,7 @@ export function inspect(s:GameState,f:Frame,id:string){
   if(!selected)return {options,frame:f,detail:''};
   let detail='';
   const eq=s.equipment.find(e=>e.id===id);
-  const rack=plan.palletRacks.find(r=>r.id===id);
+  const rack=[...plan.palletRacks,...plan.mixedRacks].find(r=>r.id===id);
   const bin=bins[Number(id.slice(6))],stock=bin?.contents[0];
   const dock=Number(id.slice(5));
   let flows=f.flows;
@@ -54,7 +55,8 @@ export function inspect(s:GameState,f:Frame,id:string){
   }else if(rack){
     const pallets=expeditionPallets(s,f.pendingSales).filter(p=>p.rackId===id);
     const contents=pallets.flatMap(p=>p.overflowLots??[{...p.lot,qty:p.qty}]);
-    detail=[pallets.length+'/'+rack.bays.length*RACK_LEVELS+' posições ocupadas',...contents.map(l=>
+    const materials=bins.filter(b=>b.mixedIndex!==undefined&&b.point[0]===rack.point[0]&&b.point[1]===rack.point[1]);
+    detail=[(pallets.length+materials.length)+'/'+rack.bays.length*RACK_LEVELS+' posições ocupadas',...materials.flatMap(b=>b.contents.map(l=>itemModel(l.itemId).name+' · '+points(l.qty)+' '+itemModel(l.itemId).unit)),...contents.map(l=>
       (s.products.find(q=>q.id===l.productId)?.sku??l.productId)+' · '+l.qty+' un. · '+l.id)].join(' / ');
     flows=flows.filter(l=>rack.bays.some(b=>[l.from,l.to].some(p=>p[0]===b[0]&&p[1]===b[1])));
   }else if(id.startsWith('kanban-')){

@@ -39,6 +39,7 @@ export function floorObstacles(s:GameState):Rect[]{
    ...inventory(s).filter(c=>c.k==='wall').map(c=>rect(point(c),c.r%2?.4:3.05,c.r%2?3.05:.4)).map(solid),
    ...s.equipment.map((_,i)=>rect(machinePoint(i,s),1.8,1.22)),
    ...Array.from({length:plan.rackCount},(_,i)=>rect(stockPoint(i),1.9,.93)),
+   ...plan.mixedRacks.map(r=>rect(r.point,1.55,1.12)),
    ...plan.palletRacks.map(r=>rect(r.point,1.14,2.52)),
    rect(workshop(s),1.29,.79),
    ...Array.from({length:s.laboratories},(_,i)=>rect(laboratoryPoint(s,i),1.4,.9)),

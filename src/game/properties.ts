@@ -1,4 +1,5 @@
 import {shortDate} from './calendar'
+import {MIXED_SLOTS,RACK_LEVELS,RACK_BAYS,RACK_CAPACITY} from './storage-expansion';
 import {plots,extras,inside,storeBonus} from "./modular";
 // Imóveis: a unidade de operação e as filiais.
 //
@@ -217,7 +218,7 @@ export const MARKET_PROPERTIES = PROPERTIES.filter((p) => p.acquirable);
 
 /** Capacidade de armazenagem somada de todas as unidades ocupadas. */
 export const propertyCapacity = (state: GameState): number =>
-  storeBonus(state) + (state.properties ?? []).reduce((sum, p) => sum + propertyModel(p.propertyId).capacity, 0);
+  MIXED_SLOTS*RACK_CAPACITY/(RACK_LEVELS*RACK_BAYS) + storeBonus(state) + (state.properties ?? []).reduce((sum, p) => sum + propertyModel(p.propertyId).capacity, 0);
 
 /** Vagas de máquina somadas. Comprar equipamento acima disso é recusado. */
 export const machineSlots = (state: GameState): number =>

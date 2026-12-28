@@ -1,9 +1,16 @@
 import { materialSlots } from '../game/warehouse';
 import { point } from '../game/modular';
 import type { GameState } from '../game/types';
-import { warehousePoint } from './plant-layout';
+import { RACK_LEVELS } from '../game/storage-expansion';
+import { floorPlan, warehousePoint } from './plant-layout';
 export function materialBins(s: GameState) {
-  return materialSlots(s).map((b, i) => ({ ...b, point: b.cell ? point(b.cell) : warehousePoint(i) }));
+  const slots=materialSlots(s);
+  const mixed=slots.some(b=>b.mixedIndex!==undefined)?floorPlan(s).mixedRacks:[];
+  return slots.map((b,i)=>({
+    ...b,
+    point:b.mixedIndex!==undefined ? mixed[Math.floor(b.mixedIndex/RACK_LEVELS)].point
+      : b.cell ? point(b.cell) : warehousePoint(i),
+  }));
 }
 // Distribute the observed receipt across the slots that gained material this hour.
 export function materialRoutes(before: GameState, after: GameState) {
@@ -24,12 +31,13 @@ export function materialRoutes(before: GameState, after: GameState) {
       return (choices[cursor % choices.length] ?? next.find((b) => quantity(b, id)) ?? old[0]).point;
     },
     receive(id: string, qty: number) {
-      const routes: { to: [number, number]; qty: number }[] = [];
+      const routes: { to: [number, number]; qty: number; toLevel?:number }[] = [];
       incoming.forEach((lines, i) => {
         const line = lines.find((l) => l.itemId === id);
         if (!line || line.qty <= 1e-8 || qty <= 1e-8) return;
         const n = Math.min(qty, line.qty);
-        routes.push({ to: next[i].point, qty: n });
+        const {point:to,mixedIndex}=next[i];
+        routes.push(mixedIndex===undefined?{to,qty:n}:{to,qty:n,toLevel:mixedIndex%RACK_LEVELS});
         line.qty -= n;
         qty -= n;
       });

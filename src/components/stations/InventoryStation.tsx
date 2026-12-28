@@ -157,6 +157,8 @@ export function InventoryStation() {
     <i style={{background:pos.free?'#36cbb1':'#fb936e',width:100*pos.occupied/Math.max(1,pos.slots)+'%'}}/>
     <i style={{background:'#fbb954',width:100*pos.reserved/Math.max(1,pos.slots)+'%'}}/>
   </div>
+  <p>Estoque misto · {areas.mixed.slots} vagas incluídas no total</p>
+  <p>{areas.mixed.materials} com insumos · {areas.mixed.products} com produtos · {areas.mixed.reserved} reservadas · {areas.mixed.free} livres</p>
   <p>{pos.free} disponíveis · {pos.reserved} reservadas · {pos.units} peças em {pos.pallets} pallets</p>
   {racks.floorPallets>0&&<p className="mt-2 text-amber-300">No piso · {racks.floorPallets} pallets com {racks.floorUnits} peças fora dos racks</p>}
   {!pos.free&&<p className="my-2 text-amber-300">Sem vaga para outro pallet. Venda, despache ou instale um porta-paletes (+6 posições).</p>}
@@ -174,10 +176,10 @@ export function InventoryStation() {
     {plan.risks.filter(r=>r.itemId===m.itemId).map(r=><p key={r.product}>Risco de parada · {r.product} em {atHour(r.hour)}</p>)}</div>)}
 </section><label className="cash-reserve-setting"><span>Reserva para reposição (R$)</span><input aria-label="Reserva mínima de caixa para reposição automática" type="number" min="0" step="100" value={state.autoReorderCashFloor??5000} onChange={e=>dispatch({type:'SET_CASH_RESERVE',value:Number(e.target.value)})}/><small>Compras automáticas preservam este saldo. Compras manuais seguem sua decisão.</small></label><div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
-          label="Almoxarifado disponível"
-          value={points(Math.max(0,areas.warehouse.free))+' pts'}
+          label="Insumos · inclui vagas mistas"
+          value={points(Math.max(0,areas.materialFree))+' pts'}
           sub={points(areas.warehouse.reserved)+' pts já reservados'}
-          tone={areas.warehouse.free<=0?'bad':'good'}
+          tone={areas.materialFree<=0?'bad':'good'}
         />
         <Stat
           label="Dinheiro parado em material"
@@ -195,7 +197,7 @@ export function InventoryStation() {
 <details open className="panel-details"><summary>Capacidade por setor</summary><Card
         className="mb-5"
         title={<><ItemIcon id="porta-paletes" />Armazenagem</>}
-        hint="Insumos, armários e Kanban têm limites próprios. As reservas já descontam espaço livre."
+        hint="O excedente de insumos e produtos compartilha as vagas MX-1 a MX-5. As reservas já descontam espaço livre."
       >
         {hasKeeper&&<p className="mb-3 text-xs">Almoxarife · +15% nos pontos de insumos. A quantidade de posições de pallets é fixa.</p>}
         <div className="mb-3 flex flex-wrap gap-3 text-xs">

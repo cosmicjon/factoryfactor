@@ -67,7 +67,7 @@ function HistoryChart({ history, field, label, color }: {
 export function DashboardPanel() {
   const { state, setView } = useGame();
   const indicators = kpis(state);
-  const {positions,warehouse}=storageAreas(state);
+  const {positions,materialFree}=storageAreas(state);
   const today = dayOf(state.hour);
 
   const history = state.history.slice(-14);
@@ -235,7 +235,7 @@ export function DashboardPanel() {
             <div>
               <Row label="Peças prontas" value={`${formatInt(finishedTotal(state))}`} />
               <Row label="Porta-paletes ocupados" value={`${positions.occupied}/${positions.slots}${positions.floor?' · +'+positions.floor+' no piso':''}`} />
-              <Row label="Insumos · espaço livre" value={points(Math.max(0,warehouse.free))+' pts'} />
+              <Row label="Insumos · espaço livre" value={points(Math.max(0,materialFree))+' pts'} />
               <Row
                 label="Acabamento médio"
                 value={indicators.quality > 0 ? indicators.quality.toFixed(0) : '—'}

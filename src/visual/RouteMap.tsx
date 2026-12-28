@@ -50,6 +50,7 @@ export function RouteMap({s,frame,close}:{s:GameState;frame:Frame;close?:()=>voi
  <rect x={-26} y={plan.north} rx=".4" width="52" height={plan.depth} fill="#fffef9" stroke="#3b5059" strokeWidth=".34"/>
  {plan.sectors.map(({name,color,center:[x,z],size:[w,h]})=><rect key={name} x={x-w/2} y={z-h/2} width={w} height={h} fill={color} fillOpacity=".14" stroke={color} strokeWidth=".07" rx=".35"/>)}
  {Array.from({length:plan.rackCount},(_,i)=>{const [x,z]=stockPoint(i);return <g key={i}><rect x={x-1.8} y={z-.85} width="3.6" height="1.7" rx=".14" fill="#a57435"/>{[0,1,2].map(j=><rect key={j} x={x-1.56+j*1.08} y={z-.6} width=".94" height="1.2" fill={s.stock[i]?'#ffd68b':'#fff6de'}/>)}</g>})}
+ {plan.mixedRacks.map(({id,point:[x,z]})=><g key={id}><rect x={x-1.45} y={z-.9} width="2.9" height="1.8" rx=".12" fill="#13877d"/><text x={x} y={z+1.92}>{id}</text></g>)}
  {plan.palletRacks.map(({id,point:[x,z]},i)=><g key={id}><rect x={x-1} y={z-2.35} width="2" height="4.7" fill="#48789b" rx=".15"/>{[-1.2,1.2].map(k=><rect key={k} x={x-.8} y={z+k-1} width="1.6" height="2" fill="#bad7e4"/>)}<text x={x} y={z-2.65}>P{i+1}</text></g>)}
  {s.equipment.map((eq,i)=>{const [x,z]=machinePoint(i,s);return <g key={eq.id}><rect x={x-1.7} y={z-1} width="3.4" height="2" fill="#16474d" rx=".3"/><text className="fm-white" x={x} y={z+.32}>M{i+1}</text></g>})}
  {pallets.map((p,i)=><rect key={i} x={p.point[0]-.71} y={p.point[1]-.71} width="1.42" height="1.42" stroke="white" strokeWidth=".1" fill={p.lot.zone==='contrato'?'#5284c9':'#da9562'}/>)}
