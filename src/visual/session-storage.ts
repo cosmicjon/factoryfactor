@@ -1,3 +1,4 @@
+import {device} from '../game/device'
 import {archiveRun,archiveKey} from './results'
 import { loadGame, saveGame } from '../game/persistence';
 import { STORAGE_KEY } from '../game/saveStore';
@@ -19,7 +20,7 @@ export function readSession(): GameState | null {
 
 export function restoreFrame(state: GameState) {
   const frame = { ...emptyFrame(state.hour), dispatchOpen: dock3IsOpen(state) };
-  try { frame.pendingSales = decodeDockCheckpoint(state, localStorage.getItem(DOCK_SAVE_KEY)); } catch { /* Empty on storage failure. */ }
+  try { frame.pendingSales = decodeDockCheckpoint(state, device().getItem(DOCK_SAVE_KEY)); } catch { /* Empty on storage failure. */ }
   return frame;
 }
 
@@ -28,15 +29,15 @@ export function restoreFrame(state: GameState) {
 function changeSave(write: () => void,replace=false): boolean {
   const keys=replace?[STORAGE_KEY,DOCK_SAVE_KEY,archiveKey]:[STORAGE_KEY,DOCK_SAVE_KEY]
   let previous: (string | null)[];
-  try { previous = keys.map(key=>localStorage.getItem(key)); }
+  try { previous = keys.map(key=>device().getItem(key)); }
   catch { return false; }
   try { write(); return true; }
   catch {
     try {
       keys.forEach((key, index) => {
         const value = previous[index];
-        if (value === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
+        if (value === null) device().removeItem(key);
+        else device().setItem(key, value);
       });
     } catch { /* Caller keeps the running session and reports the failure. */ }
     return false;
@@ -48,7 +49,7 @@ export function saveSession(state: GameState, pending: PendingSale[]): SaveResul
   return changeSave(() => {
     const dock = encodeDockCheckpoint(state, pending);
     if (!saveGame(state)) throw new Error('Save unavailable');
-    localStorage.setItem(DOCK_SAVE_KEY, dock);
+    device().setItem(DOCK_SAVE_KEY, dock);
   }) ? 'saved' : 'error';
 }
 
@@ -61,18 +62,18 @@ export function prepareSession(state: GameState): boolean {
     if(state.persistenceEnabled){
       if(saveSession(state,[])!=='saved')throw new Error('Save unavailable')
     }else{
-      localStorage.removeItem(STORAGE_KEY)
-      localStorage.removeItem(DOCK_SAVE_KEY)
+      device().removeItem(STORAGE_KEY)
+      device().removeItem(DOCK_SAVE_KEY)
     }
   },true)
 }
 
 export function loadSettings(): GameSettings {
-  try { return parseSettings(localStorage.getItem(SETTINGS_KEY)); }
+  try { return parseSettings(device().getItem(SETTINGS_KEY)); }
   catch { return { ...DEFAULT_SETTINGS }; }
 }
 
 export function saveSettings(settings: GameSettings): boolean {
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); return true; }
+  try { device().setItem(SETTINGS_KEY, JSON.stringify(settings)); return true; }
   catch { return false; }
 }

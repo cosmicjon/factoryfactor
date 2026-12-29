@@ -1,3 +1,4 @@
+import {device} from '../game/device'
 import {migrateDispatches} from './finished-goods';
 // Persistência com trava de onboarding.
 //
@@ -28,7 +29,7 @@ export function saveGame(state: GameState): boolean {
       savedAt: new Date().toISOString(),
       state,
     };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(envelope));
+    device().setItem(SAVE_KEY, JSON.stringify(envelope));
     return true;
   } catch (error) {
     console.error('Falha ao salvar a partida:', error);
@@ -38,13 +39,13 @@ export function saveGame(state: GameState): boolean {
 
 export function loadGame(): GameState | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = device().getItem(SAVE_KEY);
     if (!raw) return null;
 
     const envelope = JSON.parse(raw) as Partial<SaveEnvelope>;
     if (envelope.version !== SAVE_VERSION || !envelope.state) {
       // Formato antigo: descartado em vez de carregado pela metade.
-      localStorage.removeItem(SAVE_KEY);
+      device().removeItem(SAVE_KEY);
       return null;
     }
 
@@ -52,14 +53,14 @@ export function loadGame(): GameState | null {
     return migrateDispatches({ ...createInitialState(), ...envelope.state });
   } catch (error) {
     console.error('Save corrompido, iniciando partida nova:', error);
-    localStorage.removeItem(SAVE_KEY);
+    device().removeItem(SAVE_KEY);
     return null;
   }
 }
 
 export function savedAt(): Date | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = device().getItem(SAVE_KEY);
     if (!raw) return null;
     const envelope = JSON.parse(raw) as Partial<SaveEnvelope>;
     return envelope.savedAt ? new Date(envelope.savedAt) : null;
@@ -70,7 +71,7 @@ export function savedAt(): Date | null {
 
 export function clearSave(): void {
   try {
-    localStorage.removeItem(SAVE_KEY);
+    device().removeItem(SAVE_KEY);
   } catch (error) {
     console.error('Falha ao apagar o save:', error);
   }

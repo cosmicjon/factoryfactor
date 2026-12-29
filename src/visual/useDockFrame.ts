@@ -1,11 +1,12 @@
+import {device} from '../game/device'
 import { useEffect, useMemo, useRef } from 'react';
 import type { GameState } from '../game/types';
 import { SAVE_VERSION, STORAGE_KEY } from '../game/saveStore';
 import { emptyFrame, observeHour, type Frame, type PendingSale } from './model';
 import { decodeDockCheckpoint, dock3IsOpen, encodeDockCheckpoint, engineSaveFingerprint, projectDockHour } from './dock-model';
 import { DOCK_SAVE_KEY } from './session-storage';
-export function clearDockSave(){try{localStorage.removeItem(DOCK_SAVE_KEY);}catch{/* Best-effort, matching the original local save. */}}
-function restored(state:GameState){try{return decodeDockCheckpoint(state,localStorage.getItem(DOCK_SAVE_KEY));}catch{return [];}}
+export function clearDockSave(){try{device().removeItem(DOCK_SAVE_KEY);}catch{/* Best-effort, matching the original local save. */}}
+function restored(state:GameState){try{return decodeDockCheckpoint(state,device().getItem(DOCK_SAVE_KEY));}catch{return [];}}
 /** Sidecar follows the original game's save boundary. It never edits a GameState,
  * credits a sale, changes an inventory balance, or writes to the engine's save. */
 export function useDockFrame(state:GameState,lastSavedAt:Date|null):Frame {
@@ -23,11 +24,11 @@ export function useDockFrame(state:GameState,lastSavedAt:Date|null):Frame {
   },[state]);
   useEffect(()=>{
     try{
-      if(!state.persistenceEnabled){localStorage.removeItem(DOCK_SAVE_KEY);return;}
-      const engineSave=JSON.parse(localStorage.getItem(STORAGE_KEY)??'null');
+      if(!state.persistenceEnabled){device().removeItem(DOCK_SAVE_KEY);return;}
+      const engineSave=JSON.parse(device().getItem(STORAGE_KEY)??'null');
       // Child effects can precede the GameProvider save. lastSavedAt triggers the
       // second pass after that save, so only the matching checkpoint is written.
-      if(engineSave?.version===SAVE_VERSION&&engineSave.state&&engineSaveFingerprint(engineSave.state)===engineSaveFingerprint(state))localStorage.setItem(DOCK_SAVE_KEY,encodeDockCheckpoint(state,frame.pendingSales));
+      if(engineSave?.version===SAVE_VERSION&&engineSave.state&&engineSaveFingerprint(engineSave.state)===engineSaveFingerprint(state))device().setItem(DOCK_SAVE_KEY,encodeDockCheckpoint(state,frame.pendingSales));
     }catch{/* Same device-local, best-effort persistence as the existing game. */}
   },[state,frame.pendingSales,lastSavedAt]);
   return frame;

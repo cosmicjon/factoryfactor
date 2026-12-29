@@ -1,3 +1,4 @@
+import {device} from '../game/device'
 // Onde a partida é guardada.
 //
 // ================== PONTO DE TROCA PARA O BOLT ==================
@@ -41,18 +42,18 @@ export class LocalSaveStore implements SaveStore {
 
   async load(): Promise<SaveEnvelope | null> {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = device().getItem(STORAGE_KEY);
       if (!raw) return null;
       const envelope = JSON.parse(raw) as Partial<SaveEnvelope>;
       if (envelope.version !== SAVE_VERSION || !envelope.state) {
-        localStorage.removeItem(STORAGE_KEY);
+        device().removeItem(STORAGE_KEY);
         return null;
       }
       return envelope as SaveEnvelope;
     } catch (error) {
       console.error('Save corrompido, iniciando partida nova:', error);
       try {
-        localStorage.removeItem(STORAGE_KEY);
+        device().removeItem(STORAGE_KEY);
       } catch {
         // Sem armazenamento: nada a limpar.
       }
@@ -62,7 +63,7 @@ export class LocalSaveStore implements SaveStore {
 
   async save(envelope: SaveEnvelope): Promise<boolean> {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+      device().setItem(STORAGE_KEY, JSON.stringify(envelope));
       return true;
     } catch (error) {
       console.error('Falha ao salvar a partida:', error);
@@ -72,7 +73,7 @@ export class LocalSaveStore implements SaveStore {
 
   async clear(): Promise<void> {
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      device().removeItem(STORAGE_KEY);
     } catch {
       // Sem armazenamento: nada a limpar.
     }

@@ -83,7 +83,7 @@ import {
 import { regionModel } from './regions';
 import { receptionPool } from './candidates';
 import { reputationReport, reputationStep, reputationTier } from './reputation';
-import { uid } from './rng';
+import { uid,draw } from './rng';
 import {
   activeProducts,
   averageMorale,
@@ -1135,7 +1135,7 @@ function processProduction(state: GameState): void {
       }
     }
 
-    if (!plan && eq.integrity < 20 && Math.random() < (20 - eq.integrity) / 380) {
+    if (!plan && eq.integrity < 20 && draw() < (20 - eq.integrity) / 380) {
       eq.status = 'quebrado';
       capacityBudget -= report.capacity;
       pushEvent(
@@ -1636,7 +1636,7 @@ function runHourlyDelegates(state: GameState): void {
       const quebrada = eq.status === 'quebrado';
       if (!quebrada && eq.integrity > limite) continue;
       // Quem tem menos experiência às vezes deixa passar a hora certa.
-      if (!quebrada && Math.random() < slipChance(effective(tech))) continue;
+      if (!quebrada && draw() < slipChance(effective(tech))) continue;
       serviceEquipment(state, eq.id, tech.name);
     }
     const troca = toolSwapThreshold(effective(tech));
@@ -1676,7 +1676,7 @@ function runHourlyDelegates(state: GameState): void {
   // 2) Máquina pronta e parada volta a produzir.
   for (const eq of state.equipment) {
     if (eq.status !== 'parado') continue;
-    if (Math.random() < slipChance(effective(chefe))) continue;
+    if (draw() < slipChance(effective(chefe))) continue;
     if(eq.operators.length>=equipmentModel(eq.modelId).operatorsRequired)startEquipment(state, eq.id, chefe.name);
   }
 
@@ -1741,7 +1741,7 @@ function runDailyDelegates(state: GameState): void {
 
     for (const [itemId, porDia] of consumo) {
       if (porDia <= 0) continue;
-      if (Math.random() < slipChance(effective(almoxarife))) continue;
+      if (draw() < slipChance(effective(almoxarife))) continue;
 
       const model = itemModel(itemId);
       const alvo = porDia * (cobertura + model.leadTimeDays);
@@ -1780,7 +1780,7 @@ function manageHR(state:GameState,chefe:import('./types').Employee){
     // própria: trabalha com o que chega de graça na recepção. Se ele precisa de
     // gente melhor que isso, quem tem de abrir a carteira é o jogador.
     const candidatos = receptionPool(state).filter((c) => c.role === 'operador');
-    if (candidatos.length > 0 && Math.random() >= slipChance(effective(chefe))) {
+    if (candidatos.length > 0 && draw() >= slipChance(effective(chefe))) {
       // Experiência alta compara o que o candidato entrega por real de salário.
       const escolhido =
         effective(chefe) >= 55
@@ -1843,7 +1843,7 @@ function runCommercialDesk(state: GameState): void {
   if (disponivel <= 0 || comprometido / disponivel >= teto) return;
 
   // Vendedor pouco experiente às vezes deixa a proposta boa passar do prazo.
-  if (Math.random() < slipChance(effective(rep))) return;
+  if (draw() < slipChance(effective(rep))) return;
 
   const nota = proposalStandard(effective(rep));
   const avaliadas = abertas

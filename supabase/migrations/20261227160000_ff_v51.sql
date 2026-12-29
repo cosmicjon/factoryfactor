@@ -23,7 +23,7 @@ language sql stable security definer set search_path='' as $$
  order by case tier when 'Gold' then 3 when 'Silver' then 2 else 1 end desc limit 1),'Grátis')
 $$;
 create or replace function public.ff_board_v51(season text)
-returns table(position bigint,nickname text,points integer)
+returns table("position" bigint,nickname text,points integer)
 language sql stable security definer set search_path='' as $$
  with winners as (
  select distinct on (r.owner) r.owner,r.nickname,r.points from public.ff_rank_v51 r

@@ -1,19 +1,15 @@
-# FactoryFactor · próxima implantação no Bolt
+# FactoryFactor · Android e servidor
 
-A versão privada usa apenas o plano grátis. Nenhuma compra de teste é aceita no cliente. Manter os salvamentos locais e o histórico. Não criar mercado entre jogadores, duelos por arquivo, exportações de resultados ou conexões WebSocket. Usar Supabase Auth e HTTPS para dados, sem canais Realtime.
+Base de publicação web em deploy/bolt-v51. Manter o projeto Bolt existente e a persistência local de versão 6. Executar npm ci, npm run typecheck, npm test e npm run build. Publicar dist. No domínio factoryfactor-deploy-cv3i.bolt.host o menu oferece o APK de teste hospedado no Sites público. Um manifesto válido em /android/latest.json no Bolt substitui esse link. Não incorporar o APK dentro de outro APK.
 
-## Licenças permanentes
+## Homologação
 
-- Configurar os três preços Stripe em BRL como compra única. Bronze 199 centavos, Silver 399 e Gold 599. Definir política de upgrade e reembolso antes da venda.
-- Validar a conta na função de checkout. Escolher o preço no servidor por um catálogo fechado. Não aceitar montante nem identificação de outro usuário fornecidos pelo cliente.
-- Validar o webhook do Stripe e a situação de pagamento. Conferir conta, moeda, preço, pedido e reembolso. Processar eventos repetidos uma única vez em transação. Não conceder direitos por URL de sucesso, perfil editável ou salvamento.
-- Criar tabela privada de direitos por usuário. Permitir ao titular apenas leitura do próprio plano. A mudança para um plano pago retoma a partida suspensa sem multa retroativa. Substituir o provedor de licenças em src/game/licensing.ts e preservar a pausa manual.
-- O SQL histórico de perfis e assinaturas não autoriza operações premium. Revisar políticas e migrações antes de conectar qualquer banco já existente. Não apagar dados em produção.
+Manter VITE_FF_CHECKOUT e VITE_FF_RANK em disabled na versão pública. A conta Supabase usa somente a URL e a chave pública do projeto de destino. Não confundir com a base antiga do ZIP. Não copiar chaves administrativas para VITE_.
 
-## CEO Ranking
+Revisar o histórico do banco antes de aplicar as migrações ff_v51 e ff_runs. Executar npm run rank:build antes de implantar a função ff-rank. Implantar também ff-license-checkout e ff-license-webhook com a configuração em supabase/config.toml. Verificar o projeto vinculado antes de executar supabase functions deploy para cada nome. Configurar limites de requisição, monitorar tempo de processamento e verificar o isolamento entre contas. Habilitar VITE_FF_RANK=enabled somente depois de testar partidas Silver e Gold e o bloqueio de contas gratuitas.
 
-Criar uma sessão autenticada exclusiva para Silver e Gold pelo servidor. Um registro associa conta, cenário inicial, semente, versão das regras, desafio e sequência. Manter os resultados oficiais separados das partidas locais. Não importar o histórico do cliente.
+## Pagamento único em reais
 
-Receber exclusivamente comandos permitidos com sequência e identificador de operação. Validar a identidade da sessão a cada requisição. Repetições retornam a resposta gravada. Rejeitar lacunas e transições inválidas. O servidor processa a simulação ou reproduz os eventos com gerador determinístico de aleatoriedade e estado inicial registrado. Persistir o estado e avançar a sequência na mesma transação.
+No ambiente de homologação usar apenas credenciais de teste de FF_STRIPE_KEY e FF_STRIPE_SIGNING_SECRET com FF_ENABLE_SALES=test. A chave secreta fica no servidor. Usar VITE_FF_CHECKOUT=enabled apenas no build de homologação. O checkout aceita as origens públicas exatas do Bolt e do Sites. O servidor define Bronze R$ 1,99, Silver R$ 3,99 e Gold R$ 5,99. O webhook verifica a assinatura e ignora a concessão de licenças reais para eventos de teste. A página de retorno não libera direitos.
 
-Calcular o resultado exclusivamente sobre o histórico produzido no servidor. O módulo src/game/ceo.ts contém as regras de cálculo e classificação. Um resultado por partida, melhor pontuação por conta e empates na mesma posição. Oferecer uma consulta HTTPS paginada com apelido, posição e pontos. Não publicar identificadores de conta nem dados financeiros. Testar duas contas, isolamento, repetição de comando, perda de conexão, alteração de save, placar forjado, reembolso e restauração.
+Registrar checkout.session.completed, charge.refunded e charge.dispute.created no endpoint HTTPS /functions/v1/ff-license-webhook do projeto. Testar pagamento repetido, reembolso, disputa, revogação e retomada de sessão. Antes de vendas reais, definir política de upgrades e reembolsos, reconciliar sessões simultâneas e eventos fora de ordem. Manter FF_ENABLE_SALES desativado em produção até liberação expressa. Não desativar o processamento de estornos de vendas anteriores.

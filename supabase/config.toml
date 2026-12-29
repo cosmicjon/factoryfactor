@@ -3,3 +3,6 @@
 verify_jwt = true
 [functions.ff-license-webhook]
 verify_jwt = false
+
+[functions.ff-rank]
+verify_jwt = true

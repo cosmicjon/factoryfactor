@@ -13,14 +13,14 @@ import {
 import { HourClock } from './hour-clock';
 import { createInitialState } from './initialState';
 import { loadGame, saveGame } from './persistence';
-import { reducer } from './reducer';
+import {play as reducer} from './ranked';
 import { dayOf } from './selectors';
 import type { GameState, ViewId } from './types';
 import { GameContext, type GameContextValue } from './context';
 
 function bootstrap(initialState?: GameState): GameState {
   // Um save só existe se o onboarding foi concluído — ver persistence.ts.
-  const state = structuredClone(initialState ?? loadGame() ?? createInitialState()); delete state.skipUntilHour; if(state.persistenceEnabled)initCareer(state); inspectLicense(state); return state;
+  const state = structuredClone(initialState ?? loadGame() ?? createInitialState()); if(!state.ranked)delete state.skipUntilHour; if(state.persistenceEnabled)initCareer(state); inspectLicense(state); return state;
 }
 
 export function GameProvider({ children, initialState, suspended = false }: { children: ReactNode; initialState?: GameState; suspended?: boolean }) {

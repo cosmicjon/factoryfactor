@@ -18,3 +18,10 @@
 @media(prefers-reduced-motion:reduce){.start-screen button{transition:none}}
 
 @media(max-width:380px){.factory-header .brand{font-size:11px;gap:6px}.factory-header .game-date small{display:none}.factory-menu-button span{display:none}.factory-menu-button{padding:6px}.start-shell{padding-left:18px;padding-right:18px}.start-edition{display:none}}
+.start-options .rank-dialog button{min-height:44px;margin:8px 0;padding:10px 14px}
+.rank-dialog input{max-width:100%;background:#fff;color:#132734;border-radius:6px;padding:10px;margin:4px 0}
+.rank-dialog .ff-login{display:block;color:#e0f2f6}
+.apk-link{color:#bee6fa;border:1px solid #527183;border-radius:10px;padding:14px;overflow-wrap:anywhere}
+.apk-link summary{display:flex;gap:12px;align-items:center;cursor:pointer;font-weight:700}
+.apk-link a{display:inline-block;padding:12px 0;color:#ffcb76}
+.apk-link small{display:block;font-size:11px}

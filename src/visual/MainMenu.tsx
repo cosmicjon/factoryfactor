@@ -1,3 +1,4 @@
+import {AndroidMenu} from '../integrations/AndroidMenu'
 import {shortDate} from '../game/calendar'
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Factory, LogOut, Pause, Play, Plus, Save, Settings2 } from 'lucide-react';
@@ -20,7 +21,7 @@ type Props = {
   settings: GameSettings;
   initialPrompt: StartMode | null;
   onContinue: () => void;
-  onStart: (mode: StartMode) => boolean;
+  onStart: (mode: StartMode,ticket?:import('../game/ranked').Ticket) => boolean;
   onSettings: (settings: GameSettings) => boolean;
 };
 
@@ -84,6 +85,7 @@ export function MainMenu({ state, frame, canContinue, inMemory, saveResult, sett
           }}>
             <button className={!canContinue ? 'recommended' : ''} onClick={() => choose('new')}><Plus size={22}/><span>Novo Jogo<small>Comece uma nova fábrica</small></span><ChevronRight size={19}/></button>
             <button className={canContinue ? 'recommended' : ''} onClick={onContinue} disabled={!canContinue}><Play size={20}/><span>Continue<small>{canContinue ? inMemory ? 'Retome a partida em andamento' : 'Retome seu último salvamento' : 'Nenhuma partida salva'}</small></span><ChevronRight size={19}/></button>
+            <AndroidMenu state={state} canContinue={canContinue} start={ticket=>onStart('new',ticket)}/>
             <button onClick={() => setPage('settings')}><Settings2 size={21}/><span>Configuração<small>Ajuste sua experiência</small></span><ChevronRight size={19}/></button>
             <button onClick={() => setPage('exit')}><LogOut size={21}/><span>Sair<small>Encerrar por aqui</small></span><ChevronRight size={19}/></button>
           </nav>

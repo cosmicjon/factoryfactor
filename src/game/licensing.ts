@@ -17,7 +17,7 @@ export const inspections=[
  {day:90,title:'Fábrica interditada',detail:'Operação suspensa. Consulte as licenças em Finanças ou inicie uma nova partida.'}
 ] as const
 export function stage(s:GameState,tier=currentTier()){
- if(!s.persistenceEnabled||access(tier).licensed)return undefined
+ if(s.ranked||!s.persistenceEnabled||access(tier).licensed)return undefined
  const today=1+Math.floor(s.hour/24)
  return inspections.filter(x=>x.day<=today).pop()
 }

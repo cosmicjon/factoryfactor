@@ -25,3 +25,8 @@ dist-ssr
 !.env.example
 *.tsbuildinfo
 coverage/
+supabase/functions/ff-rank/index.ts
+*.keystore
+*.jks
+*.apk
+*.aab

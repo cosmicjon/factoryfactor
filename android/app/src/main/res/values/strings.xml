@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FactoryFactor</string>
+    <string name="title_activity_main">FactoryFactor</string>
+    <string name="package_name">com.cosmicjon.factoryfactor</string>
+    <string name="custom_url_scheme">com.cosmicjon.factoryfactor</string>
+</resources>

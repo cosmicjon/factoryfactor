@@ -8,14 +8,23 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json"
+    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "android:sync": "npm run build && cap sync android",
+    "android:preview": "npm run android:sync && cd android && ./gradlew :app:assemblePreview && cd .. && node scripts/package-android.mjs preview",
+    "rank:build": "node scripts/edge.mjs",
+    "test": "node tests/run-core-tests.mjs",
+    "android:release": "npm run android:sync && cd android && ./gradlew :app:assembleRelease && cd .. && node scripts/package-android.mjs release"
   },
   "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/cli": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
     "@supabase/supabase-js": "^2.57.4",
     "lucide-react": "^0.446.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@eslint/js": "^9.9.1",
@@ -24,6 +33,7 @@
     "@types/three": "^0.180.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.18",
+    "esbuild": "^0.25.12",
     "eslint": "^9.9.1",
     "eslint-plugin-react-hooks": "^5.1.0-rc.0",
     "eslint-plugin-react-refresh": "^0.4.11",

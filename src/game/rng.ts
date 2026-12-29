@@ -23,6 +23,16 @@ export const intBetween = (rng: () => number, min: number, max: number): number 
 
 let idCounter = 0;
 export const uid = (prefix: string): string => {
+  if(stream)return [prefix,stream.prefix,++stream.counter].join("-")
   idCounter += 1;
   return `${prefix}-${idCounter.toString(36)}-${Date.now().toString(36).slice(-4)}`;
 };
+
+// Scope is synchronous and restored before the next simulation or React retry.
+let stream: {draw:()=>number;prefix:string;counter:number}|undefined
+export function withStream<T>(seed:number,step:number,run:()=>T):T{
+  const before=stream
+  stream={draw:makeRng((seed+Math.imul(step,0x9e3779b1))>>>0),prefix:step.toString(36),counter:0}
+  try{return run()}finally{stream=before}
+}
+export const draw=()=>stream?stream.draw():Math.random()

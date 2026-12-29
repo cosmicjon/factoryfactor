@@ -1,3 +1,5 @@
+import {useRankSync} from './integrations/AndroidMenu'
+import {startRanked,type Ticket} from './game/ranked'
 import {configured} from './lib/supabase'
 import {SupabaseAccountStore} from './game/SupabaseAccountStore'
 const activeStore=configured?new SupabaseAccountStore():undefined
@@ -82,6 +84,7 @@ function Session({ active, settings, onSettings, onMenu }: {
   onMenu: (snapshot: Snapshot, result: SaveResult, prompt?: StartMode) => void;
 }) {
   const { state, dispatch, lastSavedAt, setView } = useGame();
+  useRankSync(state)
   const frame = useDockFrame(state, lastSavedAt);
   const latest = useRef({ state, frame });
   latest.current = { state, frame };
@@ -119,8 +122,8 @@ export default function App() {
   const previewFrame = useMemo(() => snapshot?.frame ?? restoreFrame(preview), [snapshot, preview]);
   const configure = (next: GameSettings) => { setSettings(next); return saveSettings(next); };
 
-  const start = (mode: StartMode): boolean => {
-    const initialState = createSession(mode, settings);
+  const start = (mode: StartMode,ticket?:Ticket): boolean => {
+    const initialState = ticket?startRanked(ticket):createSession(mode, settings);
     if(mode==='new')initCareer(initialState,'standard')
     if (!prepareSession(initialState)) return false;
     if(initialState.tutorialCompleted)prepareAlertAudio();

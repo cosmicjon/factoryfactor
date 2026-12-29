@@ -801,6 +801,7 @@ export interface GameEvent {
 // ---------------------------------------------------------------- Estado
 
 export interface GameState {
+  ranked?: import("./ranked").Run
   career?: import('./achievements').Career;
   closing?:import('./closing').Closing;
   firstCounterSale?: boolean;
