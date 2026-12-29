@@ -55,7 +55,7 @@ export function RouteMap({s,frame,close}:{s:GameState;frame:Frame;close?:()=>voi
  {s.equipment.map((eq,i)=>{const [x,z]=machinePoint(i,s);return <g key={eq.id}><rect x={x-1.7} y={z-1} width="3.4" height="2" fill="#16474d" rx=".3"/><text className="fm-white" x={x} y={z+.32}>M{i+1}</text></g>})}
  {pallets.map((p,i)=><rect key={i} x={p.point[0]-.71} y={p.point[1]-.71} width="1.42" height="1.42" stroke="white" strokeWidth=".1" fill={p.lot.zone==='contrato'?'#5284c9':'#da9562'}/>)}
  {[[-17,12],[-3,12],[11,12]].map(([x,z])=><g key={x}>{[-3,0,3].map(dx=><rect key={dx} x={x+dx-1} y={z} width="2" height="1.2" rx=".2" fill="#a2b8bc"/>)}</g>)}
- {plan.sectors.map(({name,center:[x,z],size:[,h]},i)=><text key={name} x={x} y={z-h/2+1.38} className="fm-zone">{['Insumos','Produção','Logística','Expedição','Equipe','Finanças','Vendas','P&D'][i]}</text>)}
+ {plan.sectors.map(({name,center:[x,z],size:[,h]},i)=><text key={name} x={x} y={z-h/2+1.38} className="fm-zone">{['Insumos','Produção','Logística','Expedição','Equipe','Finanças','Vendas','Engenharia'][i]}</text>)}
  {Object.values(DOCKS).map(({number,point:[x,z]})=><g key={number}><rect x={x-1.25} y={z-2} width="2.5" height="4" fill="#203f4b" rx=".25"/><text x={x} y={z-2.6}>Doca {number}</text></g>)}
  {visible.map((r,i)=>{const pts=r.points.map(a=>a.join(',')).join(' '),c=layers[r.layer][2];return <g key={i} onClick={()=>change(r.layer)} style={{cursor:'pointer'}}>
  <title>{r.name}</title><polyline points={pts} fill="none" stroke="#fff" strokeWidth={r.back ? .25 : .57} strokeLinejoin="round"/>

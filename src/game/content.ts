@@ -395,7 +395,7 @@ export const ROLE_MODELS: RoleModel[] = [
     tier: 2,
     baseWage: 30,
     hiringCost: 2600,
-    description: 'Trabalha no laboratório de P&D.',
+    description: 'Trabalha no laboratório de Engenharia.',
     effect: '+4 pontos de pesquisa por dia',
   },
 ];
@@ -486,10 +486,10 @@ export const TECHNOLOGIES: Technology[] = [
   {
     techId: 'cep',
     name: 'Controle Estatístico do Processo',
-    description: 'Cartas de controle no chão de fábrica para estabilizar a variação.',
+    description: 'Acompanhe a proporção de peças reprovadas por lote na aba Fluxo produtivo. Alertas a partir do sexto lote por produto.',
     cost: 90,
     researchDays: 6,
-    effect: '+7 pontos de qualidade média',
+    effect: '+7 de qualidade, menor risco de falhas e refugo, carta p por produto',
     qualityBonus: 7,
   },
   {

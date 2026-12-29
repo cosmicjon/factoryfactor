@@ -85,7 +85,7 @@ export const KIND_LABEL: Record<InboxKind, string> = {
   producao: 'Produção',
   estoque: 'Estoque',
   entrega: 'Entregas',
-  pesquisa: 'P&D',
+  pesquisa: 'Engenharia',
 };
 
 export const KIND_ICON: Record<InboxKind, string> = {
@@ -415,7 +415,7 @@ export function inbox(state: GameState): InboxItem[] {
     });
   }
 
-  // ------------------------------------------------------------------ P&D
+  // ------------------------------------------------------------------ Engenharia
   if (isUnlocked(state, 'pd')) {
     if (state.laboratories > 0 && !state.research && state.researchPoints >= 60) {
       items.push({

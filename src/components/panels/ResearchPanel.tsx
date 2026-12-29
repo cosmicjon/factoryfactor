@@ -1,3 +1,4 @@
+import { ProcessPanel } from './ProcessPanel';
 import { ItemIcon } from '../ui/ItemIcon';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
 
@@ -128,12 +129,12 @@ export function ResearchPanel() {
   return (
     <div className="station-paged">
       <PageTitle
-        title="🔬 Pesquisa e desenvolvimento"
-        subtitle="Duas frentes saem daqui: tecnologias, que melhoram a fábrica que já existe, e projetos de produto, que criam peça nova no catálogo. O laboratório toca uma de cada vez."
+        title="⚙ Engenharia"
+        subtitle="Acompanhe a produção e a qualidade por produto. O laboratório desenvolve uma tecnologia ou um produto por vez."
       />
 
-      <HorizontalPanels label="Pesquisa" tabs={[
-        {label:'Resumo',content:<><PanelActions actions={[{tab:'Tecnologias',label:'Pesquisar tecnologia'},{tab:'Produtos',label:'Desenvolver produto'},{tab:'Laboratórios',label:'Gerenciar laboratório'}]}/>      <Card className="mb-5" title="O que está na prancheta agora">
+      <HorizontalPanels label="Engenharia" tabs={[
+        {label:'Resumo',content:<><PanelActions actions={[{tab:'Fluxo produtivo',label:'Acompanhar produção'},{tab:'Tecnologias',label:'Pesquisar tecnologia'},{tab:'Produtos',label:'Desenvolver produto'},{tab:'Laboratórios',label:'Gerenciar laboratório'}]}/>      <Card className="mb-5" title="O que está na prancheta agora">
         {!current || !currentName ? (
           <Empty>Nenhum projeto em andamento.</Empty>
         ) : (
@@ -175,6 +176,7 @@ export function ResearchPanel() {
       </div>
 
 </>},
+        {label:'Fluxo produtivo',content:<ProcessPanel/>},
         {label:'Tecnologias',content:<>        <Card
           title="Tecnologias"
           hint="Melhoram a fábrica inteira de forma permanente. O efeito passa a valer no dia em que o projeto termina."

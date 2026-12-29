@@ -130,7 +130,7 @@ export function floorPlan(state: GameState, pending:readonly PendingSale[]=[]): 
       area('rh', 'Equipe', '#b791ed', -17, 16, 8, 12),
       area('financas', 'Finanças', '#69b49e', -3, 16, 8, 12),
       area('vendas', 'Vendas', '#ee9064', 11, 16, 8, 12),
-      area('pd', 'P&D', '#86a9dd', researchX, researchZ + 2.25, researchNorth, researchWidth),
+      area('pd', 'Engenharia', '#86a9dd', researchX, researchZ + 2.25, researchNorth, researchWidth),
     ],
   };
 }

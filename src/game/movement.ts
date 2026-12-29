@@ -83,7 +83,7 @@ export function schedule(s:GameState,tasks:Task[],station?:string,operation:Reco
   for(const [id,minutes] of Object.entries(operation)){
     const used=availableAt(prior,id,occupied(id));
     if(minutes>0 && used>60){
-      waitFor(s,tasks[0],'Operador ocupado em outra tarefa');
+      if(tasks.length) waitFor(s,tasks[0],'Operador ocupado em outra tarefa');
       return false;
     }
   }

@@ -458,7 +458,7 @@ const CATEGORY_LABELS: Record<LedgerCategory, string> = {
   investimento: 'Investimentos e aportes',
   multa: 'Multas contratuais',
   marketing: 'Marketing',
-  pesquisa: 'Pesquisa e desenvolvimento',
+  pesquisa: 'Engenharia',
   aluguel: 'Aluguel de imóvel',
   emprestimo: 'Financiamento (liberação e amortização)',
   juros: 'Juros e encargos',

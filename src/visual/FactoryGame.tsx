@@ -48,7 +48,7 @@ import './panel-workspace.css';
 
 const NAV:{id:ViewId;label:string;icon:LucideIcon}[]=[
  {id:'dashboard',label:'Visão geral',icon:LayoutDashboard},{id:'producao',label:'Produção',icon:Factory},{id:'estoque',label:'Estoque',icon:Boxes},{id:'rh',label:'Equipe',icon:Users},{id:'logistica',label:'Logística',icon:Truck},{id:'vendas',label:'Vendas',icon:ShoppingBag},{id:'financas',label:'Finanças',icon:Wallet},
- {id:'pd',label:'Pesquisa',icon:FlaskConical},{id:'imoveis',label:'Construção',icon:Building2},{id:'marketing',label:'Marketing',icon:Megaphone},{id:'internacional',label:'Internacional',icon:Globe2},{id:'sustentabilidade',label:'Sustentabilidade',icon:Leaf},
+ {id:'pd',label:'Engenharia',icon:FlaskConical},{id:'imoveis',label:'Construção',icon:Building2},{id:'marketing',label:'Marketing',icon:Megaphone},{id:'internacional',label:'Internacional',icon:Globe2},{id:'sustentabilidade',label:'Sustentabilidade',icon:Leaf},
 ];
 type Panel='station'|'inbox'|'guide'|'crew'|'flow'|'overtime'|null;
 const summaryKey='factoryfactor:summary-collapsed';

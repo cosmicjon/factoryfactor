@@ -24,7 +24,7 @@ interface NavItem {
 
 const PANELS: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: '📋' },
-  { id: 'pd', label: 'P&D', icon: '🔬' },
+  { id: 'pd', label: 'Engenharia', icon: '🔬' },
   { id: 'imoveis', label: 'Imóveis', icon: '🏢', hint: 'Unidades, filiais e regiões' },
   { id: 'marketing', label: 'Marketing', icon: '📣' },
   { id: 'internacional', label: 'Internacional', icon: '🌍' },

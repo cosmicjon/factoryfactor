@@ -71,7 +71,7 @@ export const DELEGATION_AREAS: DelegationArea[] = [
   },{
     id:'sustentabilidade',name:'Sustentabilidade',role:'supervisor',what:'Acompanha a implantação de uma iniciativa ativa por dia.',limit:'Não aprova novos investimentos.',skillEffect:'A experiência acelera a implantação e melhora o relatório.',
   },{
-    id:'pesquisa',name:'Pesquisa e desenvolvimento',role:'pesquisador',what:'Executa ensaios adicionais no laboratório para o projeto selecionado.',limit:'Requer laboratório e projeto em andamento.',skillEffect:'Ensaios mais precisos geram mais pontos de pesquisa.',
+    id:'pesquisa',name:'Engenharia',role:'pesquisador',what:'Executa ensaios adicionais no laboratório para o projeto selecionado.',limit:'Requer laboratório e projeto em andamento.',skillEffect:'Ensaios mais precisos geram mais pontos de pesquisa.',
   },{
     id: 'comercial',
     name: 'Mesa de contratos',

@@ -819,6 +819,7 @@ export interface GameState {
   finishedLots?: import('./finished-goods').FinishedLot[];
   lastCounterLots?: {hour:number;lots:import('./finished-goods').LotPortion[]};
   autoReorderCashFloor?: number;
+  engineering?: Record<string, import('./engineering').ProcessLog>;
   productionRemainders?: Record<string,number>;
   counterQuotes?: Record<string, import('./pickups').Pickup[]>;
   nextPickup?: number;

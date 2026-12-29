@@ -17,7 +17,7 @@ export const SECTORS: {id: ViewId; name: string; subtitle: string; color: string
   {id:'rh',name:'Equipe',subtitle:'Recepção e descanso',color:'#b791ed',center:[-17,12],size:[12,8]},
   {id:'financas',name:'Finanças',subtitle:'Administração',color:'#69b49e',center:[-3,12],size:[12,8]},
   {id:'vendas',name:'Vendas',subtitle:'Mesa comercial',color:'#ee9064',center:[11,12],size:[12,8]},
-  {id:'pd',name:'P&D',subtitle:'Pesquisa e projetos',color:'#86a9dd',center:[0,-15],size:[20,6]},
+  {id:'pd',name:'Engenharia',subtitle:'Pesquisa e projetos',color:'#86a9dd',center:[0,-15],size:[20,6]},
 ];
 export const ROLE_COLORS: Record<RoleId,string> = {gestorRH:'#b290dc',operador:'#f0b83e',almoxarife:'#49bca6',manutencao:'#f08063',supervisor:'#7994dd',vendedor:'#e59bc0',pesquisador:'#e5eef5'};
 export const machinePoint = (index: number, state: GameState): Point => equipmentPoint(state, index);

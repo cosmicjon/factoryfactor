@@ -133,7 +133,7 @@ export function goals(state: GameState): GoalView[] {
       why: redutor.unlockHint ?? 'O produto mais caro do catálogo.',
       current: quality,
       target: redutor.requiresQuality ?? 85,
-      display: redutor.unlocked ? 'liberado' : 'torno + P&D + acabamento 85',
+      display: redutor.unlocked ? 'liberado' : 'torno + Engenharia + acabamento 85',
       done: redutor.unlocked,
     },
     {
@@ -220,7 +220,7 @@ export function goals(state: GameState): GoalView[] {
 
   list.push({
     id: 'projeto-produto',
-    title: 'Projete um produto no P&D',
+    title: 'Projete um produto na Engenharia',
     why:
       'O laboratório não serve só para bônus percentual: ele desenha peça nova para o catálogo. ' +
       'Monte um laboratório, contrate um pesquisador e escolha uma família de produto.',

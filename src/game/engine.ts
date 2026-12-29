@@ -1,3 +1,4 @@
+import {inspectBatch, pending, recordBatch} from './engineering'
 import {initCareer,recordCareer} from './achievements'
 import { scheduled, dayOff,commercial } from './schedule';
 import {reconcileAssignments,restorePosts} from './assignments'
@@ -278,8 +279,17 @@ export function receiveStock(
   }
 }
 
-const finished = (state: GameState, productId: string): number =>
-  state.finishedGoods[productId] ?? 0;
+function releaseBatch(state: GameState, id: string, units: number, quality: number) {
+  if (!units) return;
+  const before = finishedTotal(state);
+  state.finishedQuality = (before * state.finishedQuality + units * quality) / (before + units);
+  receiveFinished(state, id, units, quality);
+  creditOrders(state, id, units);
+  if (!state.totalProduced)
+    pushEvent(state, 'Primeira produção concluída! ' + units + (units === 1 ? ' peça aprovada.' : ' peças aprovadas.'), 'sucesso');
+  state.today.produced += units;
+  state.totalProduced += units;
+}
 
 /** Frete por peça da transportadora, corrigido pela distância da operação. */
 export const spotFreight = (state: GameState): number =>
@@ -1107,7 +1117,7 @@ function processProduction(state: GameState): void {
         'sucesso',
       );
     }
-    if (!products.length || !runningNow(state, eq) || state.employees.some(e=>(e.life?.pause||e.life?.training)&&eq.operators.includes(e.id))) continue;
+    if ((!products.length && !Object.values(state.engineering ?? {}).some(log => pending(log))) || !runningNow(state, eq) || state.employees.some(e=>(e.life?.pause||e.life?.training)&&eq.operators.includes(e.id))) continue;
 
     const report = equipmentReport(state, eq);
     if (report.blocker) {
@@ -1155,6 +1165,26 @@ function processProduction(state: GameState): void {
 
   const nominalQuality = plantQuality(state);
   const climate = climateRisk(state);
+  const cep = state.completedTech.includes('cep');
+  // Rework from prior cycles uses machine and operator time, without a second BOM.
+  for (const [id, log] of Object.entries(state.engineering ?? {})) {
+    const product = state.products.find(p => p.id === id);
+    if (!product || !pending(log) || outputRoom(state,id,1) < 1) continue;
+    const load = product.machineLoad * .35;
+    const line = capacityByMachine.find(m => m.left >= load);
+    if (!line) continue;
+    const eq = state.equipment.find(e => e.id === line.id)!;
+    const minutes = Math.ceil(60 * load / line.capacity);
+    const operation = Object.fromEntries(eq.operators.map(op => [op, minutes]));
+    if (!schedule(state,[{job:'producao',key:id,label:'Retrabalho · '+product.name,qty:1}],line.id,operation)) continue;
+    line.left -= load;
+    capacityBudget -= load;
+    state.movement!.cycles!.push({machine:line.name+' · '+line.id,product:'Retrabalho · '+product.name,minutes});
+    (state.machineProducts[line.id] ??= []).push(id);
+    state.workingEquipment = Object.keys(state.machineProducts);
+    log.recovered++;
+    releaseBatch(state,id,1,nominalQuality);
+  }
   let produced = 0;
 
   // Rateio da capacidade entre os produtos em linha.
@@ -1185,12 +1215,16 @@ function processProduction(state: GameState): void {
     compromisso.set(c.productId,(compromisso.get(c.productId)??0)+falta);
     urgency.set(c.productId,(urgency.get(c.productId)??0)+falta/days);
   }
-  const demand=products.map(product=>{
+  const requested=products.map(product=>{
     if(state.workforce?.mode==='ordens'){const qty=orderNeed(state,product.id);return {qty,priority:qty};}
     const counterTarget=demandFor(state,product)*(18.5/24)*(state.contracts.some(c=>needsDispatch(state,c))?1-state.strategy.contractShare:1);
     const counter=Math.max(0,Math.ceil(counterTarget)-counterStock(state,product.id));
     // Urgency affects scheduling priority, never the number of pieces requested.
     return {qty:counter+(compromisso.get(product.id)??0),priority:counter+(urgency.get(product.id)??0)*3};
+  });
+  const demand=requested.map((d,i)=>{
+    const qty=Math.max(0,d.qty-pending(state.engineering?.[products[i].id]));
+    return {qty,priority:d.qty ? d.priority*qty/d.qty : 0};
   });
   const totalPriority=demand.reduce((n,d)=>n+d.priority,0);
   if(totalPriority<=0.000001)return;
@@ -1233,6 +1267,9 @@ function processProduction(state: GameState): void {
     const firstMove=state.movement!.done.length;
     let complete=previousProgress+work;
     let units=Math.min(target,Math.floor(complete+1e-8));
+    const error = climate>0 && seed(product.id+'|'+state.hour+'|'+produced)%100 < (climate===2?9:3);
+    const quality=error?Math.max(0,nominalQuality-6*climate):nominalQuality;
+    const inspect = () => inspectBatch(product.id+'|'+pass,state.hour,units,quality,cep);
     if(work>0){
       const machine=capacityByMachine.find(m=>m.left>1e-8);
       // Shrink large batches until all movements fit the available crew.
@@ -1262,7 +1299,8 @@ function processProduction(state: GameState): void {
           const minutes=Math.ceil(60*fraction*share/line.capacity-1e-8);
           for(const id of eq.operators)operation[id]=(operation[id]??0)+minutes;
         }
-        if(units)tasks.push({...batch,job:'producao'});
+        const accepted = units - inspect().defects;
+        if(accepted)tasks.push({...batch,qty:accepted,job:'producao'});
         return schedule(state,tasks,machine?.id,operation);
       };
       while(!reserve()){
@@ -1329,21 +1367,18 @@ function processProduction(state: GameState): void {
       consumeStock(state, line.itemId, used);
     }
     const base=consumedCost/(1+waste.scrap)
-    post(state, 'cmv', `Material aplicado — ${product.sku}`, -base, 'resultado');
+    const sample = inspect();
+    const rejectedCost = base * sample.scrap / units;
+    post(state, 'cmv', `Material aplicado — ${product.sku}`, rejectedCost-base, 'resultado');
     post(state,'sucata','Sobras de produção · '+product.sku,base-consumedCost,'resultado');
-
-    const error = climate>0 && seed(product.id+'|'+state.hour+'|'+produced)%100 < (climate===2?9:3);
-    const quality=error?Math.max(0,nominalQuality-6*climate):nominalQuality;
+    post(state,'sucata','Refugo na inspeção · '+product.sku,-rejectedCost,'resultado');
+    const log = (state.engineering ??= {})[product.id] ??= {
+      inspected:0,rejected:0,scrap:0,recovered:0,history:[]
+    };
+    const control = recordBatch(log, sample);
+    if(control?.outside) pushEvent(state,'CEP · '+product.name+' fora dos limites de controle. Confira a velocidade, o desgaste e a equipe.','alerta');
     if(error) pushEvent(state,'Erro de operação · '+product.name+' perdeu '+(nominalQuality-quality)+' pontos de qualidade neste lote. Verifique o clima da equipe.','alerta');
-    const before = finished(state, product.id);
-    const total = before + units;
-    state.finishedQuality =
-      total > 0
-        ? (finishedTotal(state) * state.finishedQuality + units * quality) /
-          (finishedTotal(state) + units)
-        : quality;
-    receiveFinished(state,product.id,units,quality);
-    creditOrders(state,product.id,units);
+    releaseBatch(state,product.id,units-sample.defects,quality);
 
     remaining[index] -= units;
     produced += units;
@@ -1351,10 +1386,7 @@ function processProduction(state: GameState): void {
 
   state.workingEquipment=Object.keys(state.machineProducts);
   if(state.blockedInputs.length&&!state.workingEquipment.length)state.shortageHours=(state.shortageHours??0)+1;
-  state.today.produced += produced;
-  if (state.totalProduced < 1 && state.totalProduced + produced >= 1)
-    pushEvent(state, 'Primeira produção concluída! A fábrica já produziu ' + Math.floor(state.totalProduced+produced) + (state.totalProduced+produced<2?' peça.':' peças.'), 'sucesso');
-  state.totalProduced += produced;
+
 }
 
 // -------------------------------------------------------------- Vendas spot
@@ -1888,7 +1920,7 @@ export function missingForUnlock(state: GameState, product: Product): string[] {
   }
   if (product.requiresTech && !state.completedTech.includes(product.requiresTech)) {
     const tech = technology(product.requiresTech);
-    missing.push(`projeto de P&D "${tech ? tech.name : product.requiresTech}" concluído`);
+    missing.push(`projeto de Engenharia "${tech ? tech.name : product.requiresTech}" concluído`);
   }
   if (
     product.requiresEquipmentTag &&
@@ -2093,7 +2125,7 @@ function processDailyClose(state: GameState): void {
         state.research = null;
         pushEvent(
           state,
-          `P&D terminou o projeto do ${bp.name} (${bp.sku}). O produto entrou no catálogo — ` +
+          `Engenharia terminou o projeto do ${bp.name} (${bp.sku}). O produto entrou no catálogo — ` +
             'ative na estação Vendas para começar a produzir.',
           'sucesso',
         );
@@ -2103,7 +2135,7 @@ function processDailyClose(state: GameState): void {
       if (tech && state.research.daysDone >= tech.researchDays) {
         state.completedTech.push(tech.techId);
         state.research = null;
-        pushEvent(state, `P&D concluiu "${tech.name}". ${tech.effect}.`, 'sucesso');
+        pushEvent(state, `Engenharia concluiu "${tech.name}". ${tech.effect}.`, 'sucesso');
       }
     }
   }
