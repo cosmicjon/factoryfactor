@@ -1,5 +1,5 @@
 import { ItemIcon } from '../ui/ItemIcon';
-import {contractStage,needsDispatch,inTransit,counterStock, contractStock } from '../../game/finished-goods';
+import {allocateFinishedLots,contractStage,needsDispatch,inTransit,counterStock, contractStock } from '../../game/finished-goods';
 import { ExpeditionInventory } from '../ui/ExpeditionInventory';
 import { ItemCatalog } from '../ui/ItemCatalog';
 import { HorizontalPanels, PanelActions } from '../ui/HorizontalPanels';
@@ -62,6 +62,11 @@ function ContractCard({ contract }: { contract: Contract }) {
   const total = contract.unitsPerDelivery * contract.pricePerUnit * contract.deliveriesTotal;
   const stockUnits = contractStock(state,contract.productId,contract.id);
   const transit=inTransit(state,contract.id);
+  const linked=new Map<string,number>();
+  if(contract.kind==='exclusivo'&&contract.status==='ativo'){
+    for(const lot of allocateFinishedLots(state))if(lot.exclusiveContractId===contract.id)
+      linked.set(lot.id,(linked.get(lot.id)??0)+lot.qty);
+  }
 
   return (
     <div className="rounded-lg border border-slate-700/50 bg-slate-900/50 p-3">
@@ -121,11 +126,13 @@ function ContractCard({ contract }: { contract: Contract }) {
                 {contract.client} rompe o contrato.
               </p>
             )}
-            {model.blocksCounterSales && (
-              <p className="rounded-md bg-violet-950/40 px-3 py-2 text-xs text-violet-300">
-                Exclusividade: enquanto durar, {product?.name ?? 'este produto'} não pode ser
-                vendido no balcão.
-              </p>
+            {contract.kind==='exclusivo' && (
+              <div className="rounded-md bg-violet-950/40 px-3 py-2 text-xs text-violet-200">
+                <strong>Exclusividade por lote</strong>
+                {[...linked].map(([id,qty])=><p className="break-all" key={id}>{id} · {qty} un.</p>)}
+                {!linked.size&&<p>Nenhum lote vinculado em estoque.</p>}
+                <p>Os demais lotes continuam disponíveis para outros clientes e para o balcão.</p>
+              </div>
             )}
             {model.settlementDays && (
               <p className="rounded-md bg-amber-950/40 px-3 py-2 text-xs text-amber-300">

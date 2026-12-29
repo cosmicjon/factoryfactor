@@ -12,7 +12,7 @@ import {handlingCycles,beginMoves,finishMoves,schedule,waitFor,manifest,staged} 
 // Motor da simulação. Uma chamada de `tick` = uma hora de jogo.
 // Função pura: recebe o estado, devolve um estado novo. Nada de DOM aqui.
 
-import { needsDispatch, migrateDispatches, receiveFinished, withdrawFinished, counterStock, contractStock, syncFinishedLots } from './finished-goods';
+import { allocateFinishedLots, needsDispatch, migrateDispatches, receiveFinished, withdrawFinished, counterStock, contractStock, syncFinishedLots } from './finished-goods';
 import { overtimeActive, openOrders, orderNeed, creditOrders, requestOvertime } from './workforce';
 import { blueprint, productFromBlueprint } from './blueprints';
 import { DAYS_PER_MONTH, dateLabel } from './calendar';
@@ -34,7 +34,6 @@ import {
 import {
   contractKind,
   contractPenalty,
-  exclusiveProductIds,
   generateProposals,
   negotiate,
   evaluateNegotiatedContract,
@@ -611,11 +610,13 @@ export function signContract(
     contract.pricePerUnit,
   );
 
+  syncFinishedLots(state);
   contract.status = 'ativo';
   contract.lateDays = 0;
   contract.nextDueDay = dayOf(state.hour) + contract.intervalDays;
   contract.signedDay = dayOf(state.hour);
   contract.signedBy = actor ?? null;
+  syncFinishedLots(state);
 
   // Fechar com um comprador dispensa os outros da rodada.
   state.contracts = state.contracts.filter((c) => c.status !== 'aberto' || c.id === contract.id);
@@ -975,6 +976,7 @@ function unload(state:GameState, shipment:Shipment){
     state.finishedQuality=(previous*state.finishedQuality+qty*quality)/(previous+qty);
     state.finishedLots!.push({id:'MP-'+shipment.id,source:'mercado',productId:product.id,createdHour:state.hour,qty,quality});
     state.finishedGoods[product.id]=(state.finishedGoods[product.id]??0)+qty;
+    syncFinishedLots(state);
   }else receiveStock(state,itemId,qty,shipment.value/qty);
   return {name:task.label,unit:material?.unit??'un.'};
 }
@@ -1171,18 +1173,21 @@ function processProduction(state: GameState): void {
   // data, maior ele é.
   const hoje = dayOf(state.hour);
   const compromisso=new Map<string,number>(),urgency=new Map<string,number>();
-  const free=Object.fromEntries(Object.entries(state.finishedGoods).map(([id,qty])=>[id,Math.floor(qty+1e-8)]));
+  const allocated=allocateFinishedLots(state);
+  const free:Record<string,number>={};
+  for(const l of allocated)if(l.destination==='balcao')free[l.productId]=(free[l.productId]??0)+l.qty;
   for(const c of state.contracts.filter(c=>needsDispatch(state,c)).sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id))){
-    const held=Math.min(c.unitsPerDelivery,free[c.productId]??0);
-    free[c.productId]=(free[c.productId]??0)-held;
+    const reserved=allocated.reduce((n,l)=>n+(l.contractId===c.id?l.qty:0),0);
+    const extra=c.kind==='exclusivo'?0:Math.min(c.unitsPerDelivery-reserved,free[c.productId]??0);
+    const held=reserved+extra;
+    free[c.productId]=(free[c.productId]??0)-extra;
     const falta=Math.max(0,c.unitsPerDelivery-held),days=Math.max(1,c.nextDueDay-hoje);
     compromisso.set(c.productId,(compromisso.get(c.productId)??0)+falta);
     urgency.set(c.productId,(urgency.get(c.productId)??0)+falta/days);
   }
   const demand=products.map(product=>{
     if(state.workforce?.mode==='ordens'){const qty=orderNeed(state,product.id);return {qty,priority:qty};}
-    const exclusive=state.contracts.some(c=>needsDispatch(state,c)&&c.kind==='exclusivo'&&c.productId===product.id);
-    const counterTarget=exclusive?0:demandFor(state,product)*(18.5/24)*(state.contracts.some(c=>needsDispatch(state,c))?1-state.strategy.contractShare:1);
+    const counterTarget=demandFor(state,product)*(18.5/24)*(state.contracts.some(c=>needsDispatch(state,c))?1-state.strategy.contractShare:1);
     const counter=Math.max(0,Math.ceil(counterTarget)-counterStock(state,product.id));
     // Urgency affects scheduling priority, never the number of pieces requested.
     return {qty:counter+(compromisso.get(product.id)??0),priority:counter+(urgency.get(product.id)??0)*3};
@@ -1372,9 +1377,6 @@ function processSpotSales(state: GameState): void {
   const spotShare = hasContracts ? 1 - state.strategy.contractShare : 1;
   const orders=state.movement!.orders;
 
-  // Exclusividade fecha o balcão daquele produto enquanto o contrato durar.
-  const exclusive = new Set(exclusiveProductIds(state));
-
   const active=activeProducts(state);
   const since=(id:string)=>(state.counterQuotes?.[id]?.[0]?.arrival??Infinity)/60;
   for(const product of [...state.products].sort((a,b)=>since(a.id)-since(b.id))){
@@ -1392,7 +1394,7 @@ function processSpotSales(state: GameState): void {
     const carry = state.spotDemandRemainders ??= {};
     if (previousPrices[key] !== cents) carry[key] = 0;
     previousPrices[key] = cents;
-    if(active.includes(product)&&!exclusive.has(key)&&available>requested){
+    if(active.includes(product)&&available>requested){
       const demand=demandFor(state,product)/HOURS_PER_DAY*intensity*spotShare+(carry[key]??0);
       const whole=Math.floor(demand+1e-8);
       carry[key]=demand-whole;
@@ -1414,7 +1416,7 @@ function processSpotSales(state: GameState): void {
       if(quotes[0].qty>capacity&&capacity<40)break;
       const sold=counterStock(state,key)>=quotes[0].qty?Math.min(quotes[0].qty,capacity):0;
       const request={key,label:product.name,qty:requested};
-      if(!sold||exclusive.has(key)){
+      if(!sold){
         waitFor(state,{...request,job:'venda'},'Aguarda peças livres');
         break;
       }

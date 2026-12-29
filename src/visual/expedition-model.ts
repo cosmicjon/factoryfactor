@@ -17,7 +17,7 @@ export const EXPEDITION_ZONES = {
 export interface ExpeditionLot extends FinishedLot {zone:ExpeditionZone;contractId?:string;client?:string;pallets:number;packs:number}
 export interface PalletPosition {id:string;lot:ExpeditionLot;qty:number;pallets:number;point:[number,number];level:number;rackId?:string;overflowLots?:ExpeditionLot[]}
 export function expeditionLots(state:GameState,pending:readonly PendingSale[]=[]):ExpeditionLot[]{
-  const lots:ExpeditionLot[]=allocateFinishedLots(state).map(l=>({...l,zone:l.destination,client:state.contracts.find(c=>c.id===l.contractId)?.client,pallets:0,packs:0}));
+  const lots:ExpeditionLot[]=allocateFinishedLots(state).map(l=>({...l,zone:l.destination,client:state.contracts.find(c=>c.id===(l.contractId??l.exclusiveContractId))?.client,pallets:0,packs:0}));
   for(const [i,p] of pending.entries())if(wholeUnits(p.qty))lots.push({id:p.lotId??`aguardo-${p.productId}-${p.soldAtHour}-${i}`,productId:p.productId,qty:wholeUnits(p.qty),createdHour:p.createdHour??p.soldAtHour,source:p.source??'saldo',orderId:p.orderId,quality:0,zone:'aguardo',pallets:0,packs:0});
   return lots.map(l=>{
     const pack=productPackaging(l.productId);

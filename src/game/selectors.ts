@@ -560,6 +560,5 @@ export const formatInt = (value: number): string =>
 
 export function expectedCounterSales(state:GameState):number {
   const share=state.contracts.some(c=>needsDispatch(state,c))?1-state.strategy.contractShare:1;
-  const exclusive=new Set(state.contracts.filter(c=>needsDispatch(state,c)&&c.kind==='exclusivo').map(c=>c.productId));
-  return activeProducts(state).filter(p=>!exclusive.has(p.id)).reduce((sum,p)=>sum+demandFor(state,p),0)*(18.5/24)*share;
+  return activeProducts(state).reduce((sum,p)=>sum+demandFor(state,p),0)*(18.5/24)*share;
 }

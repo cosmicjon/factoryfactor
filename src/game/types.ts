@@ -293,8 +293,6 @@ export interface ContractKindModel {
   lateTolerance: number;
   requiresReputation: number;
   requiresCompleted: number;
-  /** Exclusividade: trava a venda no balcão daquele produto. */
-  blocksCounterSales?: boolean;
   /** Consignação: o pagamento só cai tantos dias depois da entrega. */
   settlementDays?: number;
 }

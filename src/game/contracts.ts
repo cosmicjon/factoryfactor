@@ -9,12 +9,12 @@ import {inTransit,needsDispatch} from './finished-goods';
 //
 //   avulso      → uma entrega só. Erra e acaba ali.
 //   recorrente  → cadência. Você precisa manter ritmo, não só ter um bom dia.
-//   exclusivo   → concentração. Paga muito bem e fecha o balcão daquele produto.
+//   exclusivo   → concentração. Paga muito bem e reserva lotes inteiros.
 //   consignado  → caixa. Você produz e paga tudo antes de receber.
 
 import { availableClients, clientModel, clientTrust } from './clients';
 import { itemModel } from './content';
-import { wholeUnits, finishedLots } from './finished-goods';
+import { allocateFinishedLots, syncFinishedLots } from './finished-goods';
 import { orderNeed } from './workforce';
 import { clamp, equipmentReport, dayOf, plantQuality, roleCount } from './selectors';
 import { intBetween, makeRng, uid } from './rng';
@@ -68,12 +68,11 @@ export const CONTRACT_KINDS: ContractKindModel[] = [
   {
     kind: 'exclusivo',
     name: 'Exclusividade',
-    summary: 'Paga muito acima do mercado e fecha o balcão daquele produto.',
+    summary: 'Paga muito acima do mercado e reserva lotes inteiros.',
     howItWorks:
-      'Enquanto o contrato estiver de pé, esse produto não pode ser vendido no balcão: toda a produção dele é do cliente.',
+      'Só os lotes vinculados ficam com este cliente. Os demais lotes do mesmo produto podem ser vendidos ou contratados.',
     risk:
-      'Você troca sua carteira inteira por um comprador só. Se ele romper, a linha fica sem para quem vender ' +
-      'no dia seguinte.',
+      'O saldo de um lote exclusivo fica reservado para as próximas entregas até o contrato terminar ou ser rompido.',
     deliveries: [4, 8],
     intervalDays: [2, 4],
     volumeShare: [40, 70],
@@ -83,7 +82,6 @@ export const CONTRACT_KINDS: ContractKindModel[] = [
     lateTolerance: 2,
     requiresReputation: 58,
     requiresCompleted: 3,
-    blocksCounterSales: true,
   },
   {
     kind: 'consignado',
@@ -447,7 +445,6 @@ export function proposalFit(state:GameState,contract:Contract):ProposalFit {
   const load=product?.machineLoad??1, today=dayOf(state.hour);
   const active=state.contracts.filter(c=>c.status==='ativo'&&c.id!==contract.id);
   const duplicated=active.some(c=>c.clientId===contract.clientId);
-  const exclusivityConflict=active.some(c=>c.productId===contract.productId&&(c.kind==='exclusivo'||contract.kind==='exclusivo'));
   const needPerDay=contract.unitsPerDelivery/Math.max(1,contract.intervalDays);
   const availablePerDay=contractDailyCapacity(state)*clamp(state.strategy.contractShare,0,1)/load;
   const committedPerDay=active.filter(c=>needsDispatch(state,c)).reduce((n,c)=>n+c.unitsPerDelivery*(state.products.find(p=>p.id===c.productId)?.machineLoad??1)/Math.max(1,c.intervalDays),0)/load;
@@ -464,18 +461,32 @@ export function proposalFit(state:GameState,contract:Contract):ProposalFit {
     }
   }
   deliveries.sort((a,b)=>a.day-b.day||(a.id===candidate.id?1:b.id===candidate.id?-1:a.id.localeCompare(b.id)));
-  const stock=Object.fromEntries(Object.entries(state.finishedGoods).map(([id,q])=>[id,wholeUnits(q)]));
-  const qualityLots=finishedLots(state);
+  // Project the same whole-lot ownership as signature, including legacy saves.
+  const preview={...state,contracts:active};
+  syncFinishedLots(preview);
+  preview.contracts=[...active,{...candidate,status:'ativo'}];
+  const qualityLots=allocateFinishedLots(preview);
   let projectedQuality=Infinity;
   const orders=Object.fromEntries(state.products.map(p=>[p.id,orderNeed(state,p.id)]));
   let usedWork=0,share=0,stockAvailable=0,bottleneckDay:number|null=null,productionBlocked=false;
   let first=true;
   for(const delivery of deliveries){
-    const held=Math.min(delivery.qty,stock[delivery.productId]??0);
-    stock[delivery.productId]=(stock[delivery.productId]??0)-held;
+    let held=0,qualitySum=0;
+    const exclusive=delivery.id===candidate.id?candidate.kind==='exclusivo':active.find(c=>c.id===delivery.id)?.kind==='exclusivo';
+    for(const lot of qualityLots){
+      if(lot.productId!==delivery.productId||!lot.qty||held===delivery.qty)continue;
+      const owner=lot.contractId??lot.exclusiveContractId;
+      if(owner&&owner!==delivery.id)continue;
+      if(exclusive&&!owner){
+        if(qualityLots.some(other=>other.id===lot.id&&other.contractId&&other.contractId!==delivery.id))continue;
+        lot.exclusiveContractId=delivery.id;
+      }
+      const qty=Math.min(delivery.qty-held,lot.qty);
+      qualitySum+=qty*lot.quality;
+      lot.qty-=qty;
+      held+=qty;
+    }
     if(delivery.id===candidate.id&&first){stockAvailable=held;first=false;}
-    let fromStock=held,qualitySum=0;
-    for(const lot of qualityLots){if(lot.productId!==delivery.productId||fromStock<=0)continue;const qty=Math.min(fromStock,lot.qty);qualitySum+=qty*lot.quality;lot.qty-=qty;fromStock-=qty;}
     const missing=delivery.qty-held;
     if(delivery.id===candidate.id&&delivery.qty>0)projectedQuality=Math.min(projectedQuality,(qualitySum+missing*plantQuality(state))/delivery.qty);
     const p=state.products.find(p=>p.id===delivery.productId);
@@ -500,7 +511,6 @@ export function proposalFit(state:GameState,contract:Contract):ProposalFit {
   let blockingReason:string|null=null;
   if(!product)blockingReason='Produto fora do catálogo.';
   else if(duplicated)blockingReason='Este cliente já tem um contrato em andamento.';
-  else if(exclusivityConflict)blockingReason='A exclusividade deste produto conflita com outro contrato ativo. Conclua-o antes de assinar.';
   else if(productionBlocked)blockingReason=state.workforce?.mode==='ordens'
     ?'As ordens abertas e o estoque não cobrem as entregas. Abra ordens para as peças que faltam ou ative a produção automática.'
     :'Ative a produção dos produtos que faltam para cobrir as entregas.';
@@ -519,11 +529,4 @@ export function evaluateNegotiatedContract(state:GameState,contract:Contract,ter
   const fit=proposalFit(state,{...contract,...terms,pricePerUnit:price});
   const blockingReason=!deal.accepted?'O cliente não aceita estes ajustes. Confira os limites e o custo de negociação.':fit.blockingReason;
   return {price,deal,fit,blockingReason};
-}
-
-/** Produtos travados no balcão por um contrato de exclusividade ativo. */
-export function exclusiveProductIds(state: GameState): string[] {
-  return state.contracts
-    .filter((c) => needsDispatch(state,c) && contractKind(c.kind).blocksCounterSales)
-    .map((c) => c.productId);
 }

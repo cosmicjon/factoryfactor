@@ -66,7 +66,11 @@ deadline.contracts=[proposal({id:'existing',clientId:'other',status:'ativo',unit
 const stocked=factory();stocked.finishedGoods={};receiveFinished(stocked,'sup-100',20,90);stocked.equipment[0].status='parado';
 assert.equal(proposalFit(stocked,proposal({qualityRequired:89})).qualityOk,1,'Assessment uses the actual stocked batch quality');
 stocked.contracts=[proposal({id:'exclusive',clientId:'other',status:'ativo',kind:'exclusivo'})];
-assert.match(proposalFit(stocked,proposal()).blockingReason!,/exclusividade/);
+assert.equal(proposalFit(stocked,proposal()).stockAvailable,0);
+assert.equal(proposalFit(stocked,proposal()).impossible,true);
+stocked.hour+=24;
+receiveFinished(stocked,'sup-100',20,90);
+assert.equal(proposalFit(stocked,proposal()).blockingReason,null);
 
 // Actual hourly production, FIFO sales, night storage and morning dispatch reconcile.
 let state=factory();state.strategy.contractShare=.65;state.hour=16;pending=[];

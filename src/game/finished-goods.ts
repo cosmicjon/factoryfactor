@@ -9,6 +9,8 @@ export interface FinishedLot {
   createdHour: number;
   source: 'automatico' | 'ordem' | 'saldo' | 'mercado';
   orderId?: string;
+  /** The whole physical lot stays with this buyer, including any undelivered remainder. */
+  exclusiveContractId?: string;
   quality: number;
 }
 export interface LotPortion extends FinishedLot {
@@ -39,7 +41,10 @@ export function finishedLots(state: GameState): FinishedLot[] {
   for (const lot of state.finishedLots ?? []) {
     const qty = Math.min(remaining[lot.productId] ?? 0, wholeUnits(lot.qty));
     if (!qty) continue;
-    lots.push({...lot,qty}); remaining[lot.productId] -= qty;
+    const copy={...lot,qty};
+    if(copy.exclusiveContractId&&!state.contracts.some(c=>c.id===copy.exclusiveContractId&&
+      c.productId===copy.productId&&c.status==='ativo'&&c.kind==='exclusivo'))delete copy.exclusiveContractId;
+    lots.push(copy); remaining[lot.productId] -= qty;
   }
   for (const [productId,qty] of Object.entries(remaining)) if(qty>0) {
     const id=`saldo-${productId}-${state.hour}`;
@@ -49,7 +54,11 @@ export function finishedLots(state: GameState): FinishedLot[] {
   }
   return lots.sort((a,b)=>a.createdHour-b.createdHour||a.id.localeCompare(b.id));
 }
-export function syncFinishedLots(state: GameState): void { state.finishedLots=finishedLots(state); }
+export function syncFinishedLots(state: GameState): void {
+  const lots=finishedLots(state);
+  if(state.contracts.some(c=>c.kind==='exclusivo'&&needsDispatch(state,c)))partition(state,lots);
+  state.finishedLots=lots;
+}
 
 export function inTransit(s:GameState,id:string){
   return s.shipments.filter(sh=>sh.kind==='entrega'&&sh.contractId===id&&sh.status==='em_transito');
@@ -83,28 +92,44 @@ export function migrateDispatches(s:GameState){
   return s;
 }
 
-/** Partition each lot once, by deadline and client, then send the remainder to
- * counter stock. Neither reservations nor sold waiting goods create inventory. */
-export function allocateFinishedLots(state: GameState): LotPortion[] {
+/** Only copies from finishedLots enter this function. A read never changes a save.
+ * contractId identifies the next shipment, exclusiveContractId the entire lot. */
+function partition(state:GameState,lots:FinishedLot[]):LotPortion[]{
   const today=Math.floor(state.hour/24)+1;
-  const lots=finishedLots(state), portions:LotPortion[]=[];
-  const contracts=state.contracts.filter(c=>needsDispatch(state,c)).sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id));
-  const need=new Map(contracts.map(c=>[c.id,Math.ceil(c.unitsPerDelivery)]));
-  for(const lot of lots){
-    let remaining=lot.qty;
-    for(const c of contracts){
-      if(c.productId!==lot.productId||(c.nextDueDay-today>2&&c.kind!=='exclusivo'))continue;
-      const qty=Math.min(remaining,need.get(c.id)??0);
-      if(qty>0){portions.push({...lot,qty,destination:'contrato',contractId:c.id});remaining-=qty;need.set(c.id,(need.get(c.id)??0)-qty);}
-    }
-    if(remaining>0){
-      const exclusive=contracts.find(c=>c.productId===lot.productId&&c.kind==='exclusivo');
-      portions.push({...lot,qty:remaining,destination:exclusive?'contrato':'balcao'});
+  const contracts=state.contracts.filter(c=>needsDispatch(state,c)&&
+    (c.kind==='exclusivo'||c.nextDueDay<=today+2))
+    .sort((a,b)=>Number(!!state.movement?.staged[b.id])-Number(!!state.movement?.staged[a.id])
+      ||a.nextDueDay-b.nextDueDay||Number(a.kind==='exclusivo')-Number(b.kind==='exclusivo')
+      ||a.id.localeCompare(b.id));
+  const portions:LotPortion[]=[];
+  const free=lots.map(l=>l.qty);
+  // Honor existing ownership even when another buyer now has an earlier deadline.
+  for(const c of contracts){
+    let need=Math.ceil(c.unitsPerDelivery);
+    const take=(i:number)=>{
+      const lot=lots[i],qty=Math.min(need,free[i]);
+      if(!qty)return;
+      if(c.kind==='exclusivo')lot.exclusiveContractId=c.id;
+      portions.push({...lot,qty,destination:'contrato',contractId:c.id});
+      free[i]-=qty;
+      need-=qty;
+    };
+    for(let i=0;i<lots.length&&need>0;i++)
+      if(lots[i].exclusiveContractId===c.id&&lots[i].productId===c.productId)take(i);
+    for(let i=0;i<lots.length&&need>0;i++){
+      const lot=lots[i];
+      if(lot.productId!==c.productId||lot.exclusiveContractId)continue;
+      if(c.kind==='exclusivo'&&free[i]!==lot.qty)continue;
+      take(i);
     }
   }
-  const merged=new Map<string,LotPortion>();
-  for(const p of portions){const key=`${p.id}:${p.destination}:${p.contractId??''}`;const old=merged.get(key);if(old)old.qty+=p.qty;else merged.set(key,p);}
-  return [...merged.values()];
+  lots.forEach((lot,i)=>{
+    if(free[i])portions.push({...lot,qty:free[i],destination:lot.exclusiveContractId?'contrato':'balcao'});
+  });
+  return portions;
+}
+export function allocateFinishedLots(state:GameState):LotPortion[]{
+  return partition(state,finishedLots(state));
 }
 export function counterStock(state:GameState,productId:string):number {
   return allocateFinishedLots(state).filter(l=>l.productId===productId&&l.destination==='balcao').reduce((n,l)=>n+l.qty,0);
@@ -119,22 +144,46 @@ export function receiveFinished(state:GameState,productId:string,qty:number,qual
   if(!Number.isInteger(qty)||qty<=0)return;
   syncFinishedLots(state);
   let remaining=qty;
-  const chunks:{qty:number;orderId?:string}[]=[];
+  const chunks:{qty:number;orderId?:string;exclusiveContractId?:string}[]=[];
   for(const o of openOrders(state).filter(o=>o.productId===productId)){
     const n=Math.min(remaining,Math.ceil(o.quantity-o.produced));
     if(n>0){chunks.push({qty:n,orderId:o.id});remaining-=n;}
     if(!remaining)break;
   }
+  // Keep automatic production for different buyers and the counter in separate batches.
+  if(remaining&&state.contracts.some(c=>c.kind==='exclusivo'&&c.productId===productId&&needsDispatch(state,c))){
+    const held=allocateFinishedLots(state);
+    let regular=0;
+    for(const c of state.contracts.filter(c=>c.productId===productId&&needsDispatch(state,c))
+      .sort((a,b)=>a.nextDueDay-b.nextDueDay||a.id.localeCompare(b.id))){
+      if(c.kind!=='exclusivo'&&c.nextDueDay>Math.floor(state.hour/24)+3)continue;
+      const reserved=held.reduce((n,l)=>n+(l.contractId===c.id?l.qty:0),0);
+      const n=Math.min(remaining,Math.ceil(c.unitsPerDelivery)-reserved);
+      if(c.kind!=='exclusivo')regular+=n;
+      else if(n>0)chunks.push({qty:n,exclusiveContractId:c.id});
+      remaining-=n;
+      if(!remaining)break;
+    }
+    remaining+=regular;
+  }
   if(remaining)chunks.push({qty:remaining});
   state.lastProducedLots ??= {hour:state.hour,lots:[]};
   for(const chunk of chunks){
-    const id=chunk.orderId?`L-${chunk.orderId}`:`A-${Math.floor(state.hour/24)+1}-${productId}`;
-    state.lastProducedLots.lots.push({id,productId,qty:chunk.qty,createdHour:state.hour,source:chunk.orderId?'ordem':'automatico',orderId:chunk.orderId,quality});
+    const base=chunk.orderId?`L-${chunk.orderId}`:`A-${Math.floor(state.hour/24)+1}-${productId}`;
+    const owner=chunk.exclusiveContractId;
+    let id=owner?base+'-C-'+owner:base;
+    if(!chunk.orderId&&!owner){
+      let suffix=0;
+      while(state.finishedLots!.some(l=>l.id===id&&l.exclusiveContractId))id=base+'-livre-'+(++suffix);
+    }
+    const link=owner?{exclusiveContractId:owner}:{};
+    state.lastProducedLots.lots.push({...link,id,productId,qty:chunk.qty,createdHour:state.hour,source:chunk.orderId?'ordem':'automatico',orderId:chunk.orderId,quality});
     const existing=state.finishedLots!.find(l=>l.id===id);
     if(existing){existing.quality=(existing.quality*existing.qty+quality*chunk.qty)/(existing.qty+chunk.qty);existing.qty+=chunk.qty;}
-    else state.finishedLots!.push({id,productId,qty:chunk.qty,createdHour:state.hour,source:chunk.orderId?'ordem':'automatico',orderId:chunk.orderId,quality});
+    else state.finishedLots!.push({...link,id,productId,qty:chunk.qty,createdHour:state.hour,source:chunk.orderId?'ordem':'automatico',orderId:chunk.orderId,quality});
   }
   state.finishedGoods[productId]=(state.finishedGoods[productId]??0)+qty;
+  if(state.contracts.some(c=>c.kind==='exclusivo'&&needsDispatch(state,c)))syncFinishedLots(state);
 }
 
 /** FIFO, with reservations for other clients protected. A sale/dispatch either
