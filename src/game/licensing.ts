@@ -1,3 +1,4 @@
+import {onPost} from './schedule'
 import type {GameState} from './types'
 
 export const offers=[
@@ -23,7 +24,7 @@ export function stage(s:GameState,tier=currentTier()){
 }
 export const suspended=(s:GameState)=>stage(s)?.day===90
 export function losses(s:GameState){
- const missing=(role:string)=>!s.employees.some(e=>e.role===role)
+ const missing=(role:string)=>!s.employees.some(e=>e.role===role&&onPost(e,s.hour))
  const warehouse=missing('almoxarife'),maintenance=missing('manutencao'),supervision=missing('supervisor')
  return {warehouse,maintenance,supervision,
   scrap:(warehouse ? 0.012:0)+(maintenance ? 0.018:0)+(supervision ? 0.01:0),

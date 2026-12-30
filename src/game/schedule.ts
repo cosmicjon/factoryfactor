@@ -24,6 +24,7 @@ export const lunchHours=(e:Employee)=>e.breakHours??1
 export const atLunch=(e:Employee,hour:number)=>!dayOff(e,hour)&&inShift(e,hour)&&
   (hour%24-shiftOf(e).breakAt+24)%24<lunchHours(e)
 export const scheduled=(e:Employee,hour:number)=>inShift(e,hour)&&!dayOff(e,hour)&&!atLunch(e,hour)
+export const onPost=(e:Employee,hour:number)=>scheduled(e,hour)&&!e.life?.pause&&!e.life?.training
 export const regularHours=(e:Employee,hour:number)=>dayOff(e,hour)?0:shiftLength(e)-lunchHours(e)
 export const staffedShift=(s:GameState)=>s.employees.some(e=>scheduled(e,s.hour))
 export const commercial=(e:Employee)=>shiftOf(e)===shifts.comercial

@@ -12,7 +12,7 @@ import {withStream} from './rng'
 import {reducer,type GameAction} from './reducer'
 import type {GameState} from './types'
 
-export const protocol='ff-90-android-1'
+export const protocol='ff-90-v23-cep'
 export type Ticket={id:string;seed:number;owner:string;protocol:string}
 export type Run=Ticket & {actions:GameAction[]}
 export function startRanked(ticket:Ticket){

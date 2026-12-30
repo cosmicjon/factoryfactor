@@ -1,6 +1,6 @@
 import {inspectBatch, pending, recordBatch} from './engineering'
 import {initCareer,recordCareer} from './achievements'
-import { scheduled, dayOff,commercial } from './schedule';
+import { scheduled, dayOff,commercial, regularHours, onPost } from './schedule';
 import {reconcileAssignments,restorePosts} from './assignments'
 import {administer} from './administration'
 import {fits,outputRoom,billableStorage} from './warehouse'
@@ -97,7 +97,6 @@ import {
   finishedTotal,
   clockLabel, isDayShift, isRunningNow,
   plantQuality,
-  roleCount,
   techEffects,
   unitMaterialCost,
 } from './selectors';
@@ -194,7 +193,7 @@ export function pushEvent(
 }
 
 import {stage,losses} from './licensing'
-import {accrue,book,closeDue,range,supervisor,outlook,type Group} from './closing'
+import {accrue,book,closeDue,range,outlook,type Group} from './closing'
 import {shortDate as closingDate} from './calendar'
 // The hourly simulation ending at midnight belongs to the day just completed.
 // Cash paid at that boundary is dated 00h of the new calendar day.
@@ -457,7 +456,7 @@ export function serviceEquipment(state: GameState, equipmentId: string, actor?: 
     return false;
   }
 
-  const techFactor = roleCount(state, 'manutencao') > 0 ? 0.6 : 1;
+  const techFactor = !losses(state).maintenance ? 0.6 : 1;
   const hours = Math.max(2, Math.round((corrective ? 10 : 6) * techFactor));
 
   provision(state, 'manutencao', `${corrective ? 'Conserto' : 'Revisão'} — ${model.name}`, -cost);
@@ -667,9 +666,9 @@ export function takeLoan(
   }
 
   const limit = creditLimit(state, lender);
-  const amount = Math.round(clamp(principal, 1000, limit));
-  if (amount < 1000) {
-    pushEvent(state, `${lender.name} não tem limite disponível para esta fábrica hoje.`, 'erro');
+  const amount = Math.round(principal);
+  if (!Number.isFinite(limit) || !Number.isFinite(principal) || principal < 1000 || principal > limit || amount > limit) {
+    pushEvent(state, `${lender.name} exige um valor a partir de R$ 1.000 dentro do limite disponível.`, 'erro');
     return false;
   }
   if (!lender.terms.includes(termMonths)) {
@@ -1098,6 +1097,7 @@ function processProduction(state: GameState): void {
   const tech = techEffects(state);
   const waste=losses(state)
   const saving = (1 - tech.materialSaving)*(1+waste.scrap);
+  state.productionMaterialFactor = saving;
 
   let capacityBudget = 0;
 
@@ -1501,7 +1501,23 @@ function processHourlyCosts(state: GameState, overtimeCrew: string[] = []): void
   for (const employee of state.employees) {
     const workingNight=state.equipment.some(m=>m.id===employee.station&&m.operators.includes(employee.id)&&runningNow(state,m))
     if (scheduled(employee,state.hour)) {
-      payroll += employee.wage;
+      // A troca de turno não apaga as horas regulares das últimas 24 horas.
+      const punches = employee.regularPunches =
+        (employee.regularPunches ?? []).filter(hour => hour > state.hour - 24);
+      const hours = regularHours(employee, state.hour);
+      if (punches.length >= hours) {
+        provision(state, 'salario', `Excesso de jornada — ${employee.name} (+50%)`, -employee.wage * 1.5);
+      } else {
+        punches.push(state.hour);
+        payroll += employee.wage;
+      }
+      if (employee.role === 'pesquisador' && onPost(employee, state.hour)) {
+        const day = dayOf(state.hour);
+        if (employee.researchShift?.day !== day) employee.researchShift = { day, earned: 0 };
+        const points = Math.min(4 / hours, 4 - employee.researchShift.earned);
+        employee.researchShift.earned += points;
+        state.researchAccrued = (state.researchAccrued ?? 0) + points;
+      }
     } else if (overtimeCrew.includes(employee.id)) {
       const cost=employee.wage*1.5;
       provision(state,'salario',`Hora extra — ${employee.name} (+50%)`,-cost);
@@ -1521,7 +1537,7 @@ function processHourlyCosts(state: GameState, overtimeCrew: string[] = []): void
 
 function applyStockLoss(state:GameState){
   // Perdas de estoque: o almoxarife corta a maior parte.
-  const lossFactor = roleCount(state, 'almoxarife') > 0 ? 0.2 : 1;
+  const lossFactor = !losses(state).warehouse ? 0.2 : 1;
   let scrap=0
   for (const line of state.stock) {
     const model = itemModel(line.itemId);
@@ -1534,7 +1550,7 @@ function applyStockLoss(state:GameState){
   }
   if(scrap>0&&!simulations.has(state)){
     post(state,'sucata','Baixa de material perdido',-scrap,'resultado')
-    const manager=supervisor(state)
+    const manager=state.employees.filter(e=>e.role==='supervisor' && onPost(e,state.hour)).sort((a,b)=>b.skill-a.skill)[0]
     const rate=manager?.skill??0
     provision(state,'sucata','Destinação de resíduos · '+(manager?.name??'Direção'),-scrap*.05*(1-Math.min(100,rate)/200))
   }
@@ -2088,7 +2104,10 @@ function resign(state:GameState,id:string) {
 
 function processDailyClose(state: GameState): void {
   const day = dayOf(state.hour) - 1;
-  provision(state,'agua','Conta de água · consumo diário',-(3+state.employees.length*.65+state.today.produced*.025)*losses(state).water)
+  const usage = state.waterUsage!;
+  const dailyWater = (3 + state.employees.length * .65) * usage.factors / usage.hours;
+  provision(state,'agua','Conta de água · consumo diário', -(dailyWater + usage.production))
+  delete state.waterUsage;
   provision(state,'energia','Conta de luz · iluminação e instalações',-(5+state.properties.length*1.5+state.laboratories*2))
 
 
@@ -2105,11 +2124,8 @@ function processDailyClose(state: GameState): void {
   state.history = state.history.slice(-30);
   // --- Pesquisa
   const labs = state.laboratories;
-  const researchers = state.employees.filter(e=>e.role==='pesquisador' && !dayOff(e,state.hour-1)).length;
-  if (labs > 0 || researchers > 0) {
-    const gained = labs * 3 + researchers * 4;
-    state.researchPoints += gained;
-  }
+  state.researchPoints = Math.round((state.researchPoints + labs * 3 + (state.researchAccrued ?? 0)) * 1e9) / 1e9;
+  state.researchAccrued = 0;
   if (state.research) {
     state.research.daysDone += 1;
 
@@ -2141,9 +2157,10 @@ function processDailyClose(state: GameState): void {
   }
 
   // --- Marketing
-  if (state.marketingBudget > 0) {
-    provision(state, 'marketing', 'Verba de marketing (diária)', -state.marketingBudget / 30);
+  if (state.marketingPeak) {
+    provision(state, 'marketing', 'Verba de marketing (diária)', -state.marketingPeak / 30);
   }
+  state.marketingPeak = 0;
   for (const active of state.activeCampaigns) active.daysRemaining -= 1;
   const expired = state.activeCampaigns.filter((c) => c.daysRemaining <= 0);
   for (const c of expired) pushEvent(state, `Campanha "${c.campaignId}" chegou ao fim.`, 'info');
@@ -2375,7 +2392,14 @@ export function tick(previous: GameState): GameState {
   runDailyDelegates(state);
   const overtimeCrew=state.employees.filter(e=>commercial(e)&&!dayOff(e,state.hour)&&e.role==='operador'&&state.equipment.some(eq=>eq.id===e.station&&eq.status==='operando'&&!eq.nightShift&&overtimeActive(state,eq))).map(e=>e.id);
   processContracts(state);
+  const beforeProduction = state.today.produced;
   processProduction(state);
+  // O consumo de cada hora depende da cobertura naquele momento.
+  const usage = state.waterUsage ??= { hours: 0, factors: 0, production: beforeProduction * .025 };
+  const factor = losses(state).water;
+  usage.hours++;
+  usage.factors += factor;
+  usage.production += (state.today.produced - beforeProduction) * .025 * factor;
   processSpotSales(state);
   administer(state,e=>manageHR(state,e),message=>pushEvent(state,message))
   processHourlyCosts(state,overtimeCrew);
@@ -2389,6 +2413,8 @@ export function tick(previous: GameState): GameState {
 
   }
 
+  // A meia-noite já pertence ao novo dia de divulgação.
+  state.marketingPeak = Math.max(state.marketingPeak ?? 0, state.marketingBudget);
   checkSupply(state);
   inspectLicense(state)
   // A falência é verificada de hora em hora, não só no fechamento do dia: antes

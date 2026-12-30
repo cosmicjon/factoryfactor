@@ -163,11 +163,11 @@ export function ResearchPanel() {
         <Stat
           label="Pontos acumulados"
           value={state.researchPoints.toFixed(0)}
-          sub={perDay > 0 ? `ganhando ${perDay} por dia` : 'não está gerando nenhum'}
+          sub={perDay > 0 ? `até ${perDay} por dia` : 'não está gerando nenhum'}
           tone={perDay > 0 ? 'good' : 'warn'}
         />
         <Stat label="Laboratórios" value={`${state.laboratories}`} sub="cada um rende 3 pontos/dia" />
-        <Stat label="Pesquisadores" value={`${researchers}`} sub="cada um rende 4 pontos/dia" />
+        <Stat label="Pesquisadores" value={`${researchers}`} sub="até 4 por dia, conforme as horas trabalhadas" />
         <Stat
           label="Concluídos"
           value={`${state.completedTech.length + state.completedBlueprints.length}`}
@@ -291,7 +291,7 @@ export function ResearchPanel() {
         ) : (
           <>
             <Row label="Laboratórios funcionando" value={`${state.laboratories}`} />
-            <Row label="Pontos ganhos por dia" value={`${perDay}`} />
+            <Row label="Potencial diário" value={`${perDay}`} />
           </>
         )}
       </Card>

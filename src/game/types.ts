@@ -190,6 +190,8 @@ export interface DelegationArea {
 }
 
 export interface Employee {
+  regularPunches?: number[];
+  researchShift?: { day: number; earned: number };
   retention?: import("./retention").Retention;
   daysOff?: number[];
   shift?: import('./schedule').Shift;
@@ -815,6 +817,7 @@ export interface GameState {
   shortageHours?: number;
   blockedInputs?: string[];
   workingEquipment?: string[];
+  productionMaterialFactor?: number;
   lastProducedLots?: {hour:number;lots:import('./finished-goods').FinishedLot[]};
   finishedLots?: import('./finished-goods').FinishedLot[];
   lastCounterLots?: {hour:number;lots:import('./finished-goods').LotPortion[]};
@@ -895,6 +898,9 @@ export interface GameState {
   completedBlueprints: string[];
 
   marketingBudget: number;
+  marketingPeak?: number;
+  waterUsage?: { hours: number; factors: number; production: number };
+  researchAccrued?: number;
   activeCampaigns: ActiveCampaign[];
 
   activeMarkets: ActiveMarket[];

@@ -78,7 +78,7 @@ export function observeHour(before:GameState, after:GameState):Frame {
           const id=b.itemId;
           const i=after.equipment.findIndex(e=>after.machineProducts?.[e.id]?.includes(p.id));
           f.flows.push({id:`${after.hour}:m:${p.id}:${id}`,taskKey:p.id,kind:'material',label:itemModel(id).name,itemId:id,
-            qty:qty*b.qty*(1-techEffects(before).materialSaving)*(1+losses(before).scrap),unit:itemModel(id).unit,
+            qty:qty*b.qty*(after.productionMaterialFactor ?? (1-techEffects(before).materialSaving)*(1+losses(after).scrap)),unit:itemModel(id).unit,
             from:routes.source(id),to:machinePoint(Math.max(0,i),after),color:'#e8aa42'});
         }
       }

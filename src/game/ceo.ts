@@ -1,7 +1,7 @@
 import type {Career} from './achievements'
 import {access,type Tier} from './licensing'
 
-export const challenge={id:'ceo-90-v1',days:90,rule:'factoryfactor.standard.v2'}
+export const challenge={id:'ceo-90-v23-cep',days:90,rule:'factoryfactor.standard.v2'}
 export function performance(c?:Career){
  const days=c?.days.slice(0,challenge.days)??[]
  const valid=c?.origin==='standard'&&c.rules===challenge.rule&&days.every((d,i)=>d.day===i+1)

@@ -17,7 +17,7 @@ Deno.serve(async req=>{
   if(event.type==='charge.refunded'||event.type==='charge.dispute.created'){
    const payment=event.data.object.payment_intent
    if(typeof payment==='string'){
-    const {error}=await db.from('ff_purchases_v51').update({revoked:true}).eq('payment',payment)
+    const {error}=await db.rpc('ff_record_payment',{p_payment:payment,p_owner:null,p_tier:null,p_revoke:true})
     if(error)throw error
    }
   }else if(event.type==='checkout.session.completed'){
@@ -28,7 +28,7 @@ Deno.serve(async req=>{
    const charge=(await stripe.charges.list({payment_intent:s.payment_intent,limit:10})).data.find(c=>c.paid)
    if(!charge)return new Response(null,{status:503})
    if(charge.amount!==amount||charge.currency!=='brl'||!charge.captured||charge.amount_refunded||charge.disputed)return new Response('ignored')
-   const {error}=await db.from('ff_purchases_v51').upsert({payment:s.payment_intent,owner:m.owner,tier:m.tier},{onConflict:'payment',ignoreDuplicates:true})
+   const {error}=await db.rpc('ff_record_payment',{p_payment:s.payment_intent,p_owner:m.owner,p_tier:m.tier,p_revoke:false})
    if(error)throw error
   }
   return new Response('ok')

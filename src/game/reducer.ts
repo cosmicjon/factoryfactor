@@ -841,6 +841,7 @@ function apply(state: GameState, action: GameAction): boolean {
 
     // ------------------------------------------------------ Marketing
     case 'SET_MARKETING_BUDGET':
+      if (!Number.isFinite(action.value)) return false;
       state.marketingBudget = clamp(action.value, 0, 30000);
       return true;
 

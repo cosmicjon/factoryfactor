@@ -18,16 +18,26 @@ const error=(status:number)=>Response.json({error:'Checkout indisponível'},{sta
   if(current.error||current.data!=='Grátis')return error(409)
   const body=await req.json()
   if(!body||typeof body!=='object'||Object.keys(body).length!==1)return error(400)
+  if(body.op==='status'){
+    const mode=Deno.env.get('FF_ENABLE_SALES')
+    const ready=salesEnabled(mode,Deno.env.get('FF_STRIPE_KEY'),Deno.env.get('FF_STRIPE_SIGNING_SECRET'))
+    return Response.json({mode:ready?mode:'disabled'},{headers:cors})
+  }
   const {tier}=body
   const amount=price(tier)
   if(!amount)return error(400)
   const key=Deno.env.get('FF_STRIPE_KEY')
   if(!key||!salesEnabled(Deno.env.get('FF_ENABLE_SALES'),key,Deno.env.get('FF_STRIPE_SIGNING_SECRET')))return error(503)
   const stripe=new Stripe(key,{httpClient:Stripe.createFetchHttpClient()})
-  const order=await stripe.checkout.sessions.create({mode:'payment',payment_method_types:['card'],client_reference_id:user.id,metadata:{owner:user.id,tier,game:'ff51'},
+  const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+  const slot=await db.rpc('ff_checkout_slot',{p_owner:user.id,p_tier:tier,p_origin:origin})
+  if(slot.error)return error(503)
+  const active=slot.data?.[0]
+  if(!active)return error(409)
+  const order=await stripe.checkout.sessions.create({mode:'payment',expires_at:Number(active.until_epoch),payment_method_types:['card'],client_reference_id:user.id,metadata:{owner:user.id,tier,game:'ff51'},
    line_items:[{quantity:1,price_data:{currency:'brl',unit_amount:amount,product_data:{name:'FactoryFactor · '+tier}}}],
    success_url:origin+'/?checkout=complete',cancel_url:origin+'/?checkout=cancelled'
-  },{idempotencyKey:'ff51-'+origin+'-'+user.id+'-'+tier+'-'+Math.floor(Date.now()/600000)})
+  },{idempotencyKey:'ff51-'+active.slot_id})
   return Response.json({url:order.url},{headers:cors})
  }catch{return error(503)}
 })

@@ -23,7 +23,12 @@ Deno.serve(async (req:Request)=>{
  const raw=await req.text()
  if(raw.length>1500000)return send({},413)
  try{
-   const input=request.parse(JSON.parse(raw))
+   const body=JSON.parse(raw)
+   if(body?.op==='status'&&body.protocol===protocol){
+     const check=await db.from('ff_runs').select('id').limit(0)
+     return check.error?send({},503):send({protocol})
+   }
+   const input=request.parse(body)
    if(input.op==='start'){
      const ticket={owner,id:crypto.randomUUID(),seed:crypto.getRandomValues(new Uint32Array(1))[0],protocol}
      const {error}=await db.from('ff_runs').insert({owner,id:ticket.id,state:startRanked(ticket)})

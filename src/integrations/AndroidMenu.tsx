@@ -7,7 +7,7 @@ import {useAccount} from '../game/accountStore'
 import {finished,protocol,type Ticket,type Run} from '../game/ranked'
 import type {GameState} from '../game/types'
 
-const rankOnline=online&&import.meta.env.VITE_FF_RANK==="enabled"
+const rankOnline=online&&(import.meta.env.VITE_FF_RANK==="enabled"||location.hostname==='factoryfactor-deploy-cv3i.bolt.host')
 const native=Capacitor.getPlatform()==='android'
 const manifest=import.meta.env.VITE_FF_ANDROID_MANIFEST || (!native&&location.protocol==='https:'?location.origin+'/android/latest.json':'')
 const build=1
@@ -85,6 +85,7 @@ export function useRankSync(s:GameState){
  },[batch,done,run?.id])
 }
 export function AndroidMenu({state,canContinue,start}:{state:GameState;canContinue:boolean;start:(ticket:Ticket)=>boolean}){
+ const [verified,setVerified]=useState('')
  const dialog=useRef<HTMLDialogElement>(null)
  const {account}=useAccount()
  const [busy,wait]=useState(false),[message,set]=useState('')
@@ -93,13 +94,13 @@ export function AndroidMenu({state,canContinue,start}:{state:GameState;canContin
    try{set(await task())}catch(e){set(e instanceof Error?e.message:'Falha de conexão.')}finally{wait(false)}
  }
  return <>
- <button onClick={()=>dialog.current?.showModal()}><Trophy size={21}/><span>CEO Ranking<small>{state.ranked?finished(state)?'90 dias concluídos · Verificar resultado':'Desafio em andamento · Sincronizar':rankOnline?"Desafio de 90 dias · Silver e Gold":"90 dias · Em preparação"}</small></span><ChevronRight size={19}/></button>
+ <button onClick={()=>dialog.current?.showModal()}><Trophy size={21}/><span>CEO Ranking<small>{state.ranked?finished(state)?'90 dias concluídos · Verificar resultado':'Desafio em andamento · Sincronizar':rankOnline?"Consultar acesso · Silver e Gold":"90 dias · Em preparação"}</small></span><ChevronRight size={19}/></button>
  <DownloadOption/>
  <dialog ref={dialog} className="new-game-confirm rank-dialog" onCancel={e=>{if(busy)e.preventDefault()}}>
  <h2>CEO Ranking</h2>
  <p>Comece online. Durante a partida você pode jogar sem conexão. Volte a este menu para confirmar o resultado antes de trocar de fábrica.</p>
- {rankOnline?<BoltAccount ranking/>:<p>Serviço indisponível nesta versão. O modo livre funciona offline.</p>}
- {rankOnline&&account.userId&&<>
+ {rankOnline?<BoltAccount ranking onRankReady={setVerified}/>:<p>Serviço indisponível nesta versão. O modo livre funciona offline.</p>}
+ {rankOnline&&account.userId&&verified===account.userId&&<>
  {state.ranked&&<button disabled={busy} onClick={()=>runTask(()=>sync(state.ranked!))}>Sincronizar partida</button>}
  <button disabled={busy} onClick={()=>runTask(async()=>{
    if(canContinue&&!confirm('Substituir a partida atual? O progresso ainda não enviado ficará fora do ranking.'))return ''

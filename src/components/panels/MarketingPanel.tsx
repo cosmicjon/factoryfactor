@@ -23,7 +23,7 @@ export function MarketingPanel() {
         {label:'Orçamento',content:<><PanelActions actions={[{tab:'Campanhas',label:'Comparar campanhas'},{tab:'Em andamento',label:'Acompanhar campanhas'}]}/>      <Card
         className="mb-5"
         title="Verba de marketing"
-        hint="Gasto contínuo, debitado diariamente. Serve para sustentar presença; campanhas dão o pico."
+        hint="O custo diário é 1/30 da maior verba mensal usada no dia. Reduzir a verba não cancela o custo já assumido."
       >
         <Slider
           label="Verba mensal"

@@ -39,7 +39,7 @@ export function Licenses(){
    <time>{shortDate(s.day)}</time><span>{s.day===60?'Fiscalização interna e multa de R$ 500':s.title}</span>
   </li>)}</ol></>}
   <h3>Licenças e certificados</h3>
-  <p>Compra única em reais. {import.meta.env.VITE_FF_CHECKOUT==='enabled'?'Pagamento via Stripe.':'Vendas ainda indisponíveis.'}</p>
+  <p>Compra única em reais. Consulte a disponibilidade do pagamento via Stripe na sua conta.</p>
   {offers.map(o=><article key={o.tier}>
    <h4>{o.tier}<b>{(o.cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</b></h4>
    <p>{o.benefits}</p>
@@ -51,7 +51,7 @@ export function Waste(){
  const {state}=useGame()
  const l=losses(state)
  return <details className="ff-license"><summary>Consumo e desperdício · +{Math.round(l.scrap*1000)/10}% de material</summary>
- <p>Impacto dos cargos sem funcionário contratado</p>
+ <p>Impacto dos cargos sem cobertura nesta hora</p>
  {l.warehouse&&<p>Almoxarife · +1,2% de material, +8% de água e mais perdas no estoque.</p>}
  {l.maintenance&&<p>Técnico de manutenção · +1,8% de material e +12% de energia nas máquinas.</p>}
  {l.supervision&&<p>Supervisor · +1% de material, +5% de energia nas máquinas e +7% de água.</p>}
