@@ -1,3 +1,4 @@
+import {ManagementRadar} from '../components/ManagementRadar'
 import {useEffect,useRef,useState} from 'react'
 import {Capacitor} from '@capacitor/core'
 import {Trophy,Download,ChevronRight} from 'lucide-react'
@@ -94,10 +95,11 @@ export function AndroidMenu({state,canContinue,start}:{state:GameState;canContin
    try{set(await task())}catch(e){set(e instanceof Error?e.message:'Falha de conexão.')}finally{wait(false)}
  }
  return <>
- <button onClick={()=>dialog.current?.showModal()}><Trophy size={21}/><span>CEO Ranking<small>{state.ranked?finished(state)?'90 dias concluídos · Verificar resultado':'Desafio em andamento · Sincronizar':rankOnline?"Consultar acesso · Silver e Gold":"90 dias · Em preparação"}</small></span><ChevronRight size={19}/></button>
+ <button onClick={()=>dialog.current?.showModal()}><Trophy size={21}/><span>Ranking de CEOs<small>{state.ranked?finished(state)?'90 dias concluídos · Verificar resultado':'Desafio em andamento · Sincronizar':rankOnline?"Consultar acesso · Silver e Gold":"90 dias · Em preparação"}</small></span><ChevronRight size={19}/></button>
  <DownloadOption/>
  <dialog ref={dialog} className="new-game-confirm rank-dialog" onCancel={e=>{if(busy)e.preventDefault()}}>
- <h2>CEO Ranking</h2>
+ <h2>Ranking de CEOs</h2>
+ <ManagementRadar state={state}/>
  <p>Comece online. Durante a partida você pode jogar sem conexão. Volte a este menu para confirmar o resultado antes de trocar de fábrica.</p>
  {rankOnline?<BoltAccount ranking onRankReady={setVerified}/>:<p>Serviço indisponível nesta versão. O modo livre funciona offline.</p>}
  {rankOnline&&account.userId&&verified===account.userId&&<>

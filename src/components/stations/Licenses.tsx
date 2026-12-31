@@ -1,3 +1,4 @@
+import {ManagementRadar} from '../ManagementRadar'
 import {BoltAccount} from '../../integrations/BoltAccount'
 import {useGame} from '../../game/context'
 import {offers,inspections,currentTier,stage,losses} from '../../game/licensing'
@@ -11,7 +12,8 @@ export function CEO(){
  const score=ceoScore(state.career)
  return <section className="ff-license">
   <small>Desafio de 90 fechamentos · Prévia local</small>
-  <h3>CEO Ranking</h3>
+  <h3>Ranking de CEOs</h3>
+ <ManagementRadar state={state}/>
   {score.valid?<><b>{score.points.toLocaleString('pt-BR')} pontos</b>
   <p>{score.days} de {challenge.days} fechamentos · Resultado {formatMoney(score.net/100)}</p>
   <progress max={challenge.days} value={score.days}/>

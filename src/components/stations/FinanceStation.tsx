@@ -554,7 +554,7 @@ export function FinanceStation() {
           tone={divida === 0 ? 'good' : debtPressure(state) > 0.35 ? 'bad' : 'warn'}
         />
       </div></>},
-{label:"Licenças e Certificados",content:<Licenses/>},{label:"CEO Ranking",content:<CEO/>},
+{label:"Licenças e Certificados",content:<Licenses/>},{label:"Ranking de CEOs",content:<CEO/>},
 {label:"Fechamentos",content:<ClosingPanel/>},
 {label:"Resultado",content:<><Card
         className="mb-5"

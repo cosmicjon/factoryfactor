@@ -1,0 +1,28 @@
+.ff-radar{container-type:inline-size;min-width:0;margin:14px 0;background:#0b202c;color:#ecf6fb;border:1px solid #375866;border-radius:13px;overflow:hidden;text-align:left;font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.ff-radar>summary{list-style:none;display:flex;align-items:center;gap:9px;padding:14px 12px;cursor:pointer;font-weight:650}
+.ff-radar>summary::-webkit-details-marker{display:none}
+.ff-radar>summary svg{color:#7de2ce;flex:none}
+.ff-radar>summary svg:last-child{margin-left:auto}
+.ff-radar[open]>summary svg:last-child{transform:rotate(180deg)}
+.ff-radar .mr-body{padding:0 12px 14px}
+.ff-radar>.mr-body button{display:flex;justify-content:center;align-items:center;gap:5px;width:auto;min-height:40px;margin:0;padding:4px;background:transparent;border:1px solid transparent;border-radius:8px;color:#d6e6ee;cursor:pointer;font:600 12px/1.3 system-ui,sans-serif}
+.ff-radar>.mr-body button:hover,.ff-radar>.mr-body button[aria-pressed=true]{background:#193a47;border-color:var(--accent);color:white}
+.ff-radar>.mr-body button:focus-visible{outline:2px solid white;outline-offset:-2px}
+.ff-radar>.mr-body button>svg,.ff-radar .mr-focus>svg{margin:0;flex:none}
+.ff-radar .mr-period{display:grid;grid-template-columns:repeat(3,1fr);background:#071822;border-radius:9px;padding:3px}
+.ff-radar .mr-title{text-align:center;font-size:21px;font-weight:700;margin:14px 0 3px}
+.ff-radar .mr-note{font-size:12px;text-align:center;color:#adc5d1;margin:5px 0;line-height:1.5}
+.ff-radar .mr-chart{position:relative;aspect-ratio:1;width:100%;max-width:390px;margin:4px auto}
+.ff-radar .mr-chart>svg{width:100%;height:100%}
+.ff-radar .mr-body .mr-chart button{position:absolute;transform:translate(-50%,-50%);padding:0;width:14%;height:14%;min-height:0;border-radius:50%}
+.ff-radar .mr-body .mr-chart button>svg{width:76%;height:85%}
+.ff-radar .mr-focus{display:flex;align-items:center;gap:12px;padding:11px;background:#142f3d;border-radius:8px;color:#bed3de;font-size:13px}
+.ff-radar .mr-focus strong{color:var(--accent);font-size:15px}
+.ff-radar .mr-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin-top:10px}
+.ff-radar .mr-body .mr-list button{justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
+.ff-radar .mr-body .mr-list button>svg{width:23px;height:27px}
+.ff-radar .mr-list b{margin-left:auto;color:#8de2ce}
+.ff-radar .mr-results{text-align:center;border-top:1px solid #325160;margin-top:12px;padding-top:10px;font-weight:600}
+@container(max-width:355px){.ff-radar .mr-list{grid-template-columns:1fr}}
+.rank-dialog .ff-radar .mr-body button{margin:0;padding:4px;min-height:40px}
+.rank-dialog .ff-radar .mr-body .mr-chart button{padding:0;min-height:0}

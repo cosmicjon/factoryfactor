@@ -1,3 +1,4 @@
+import {observeDecision,observeHour} from './management'
 import {recordCareer} from './achievements'
 import {shortDate} from './calendar'
 import {bayOrder,detachMachine,salePrice} from './machine-sales'
@@ -930,7 +931,12 @@ export function reducer(state: GameState, action: GameAction): GameState {
     closePickups(next,next.hour*60+30)
     return next
   }
-  if (action.type === 'TICK') return state.paused ? state : guideTick(state);
+  if (action.type === 'TICK') {
+    if(state.paused)return state
+    const next=guideTick(state)
+    observeHour(state,next)
+    return next
+  }
   if(action.type==='GUIDE_MOVED'||action.type==='GUIDE_FAST'||action.type==='GUIDE_REVIEW'){
     if(state.tutorialCompleted||!state.guide)return state;
     const copy=structuredClone(state);
@@ -953,6 +959,7 @@ export function reducer(state: GameState, action: GameAction): GameState {
   if (ok) checkSupply(draft);
   if (ok && !draft.tutorialCompleted) guideAction(draft, action);
   // Mesmo em falha o draft volta: `apply` registrou o evento explicando o motivo.
+  if(ok) observeDecision(state,draft,action)
   if(ok) recordCareer(draft,pushEvent)
   return draft;
 }
